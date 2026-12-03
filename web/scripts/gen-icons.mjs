@@ -23,7 +23,7 @@ for (const t of targets) {
 // Version maskable : contenu réduit dans la zone de sécurité (80 %) sur fond plein.
 const inner = await sharp(svg, { density: 384 }).resize(410, 410).png().toBuffer();
 await sharp({
-  create: { width: 512, height: 512, channels: 4, background: '#007AFF' },
+  create: { width: 512, height: 512, channels: 4, background: '#D6336C' },
 })
   .composite([{ input: inner, top: 51, left: 51 }])
   .png()
