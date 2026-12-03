@@ -2,7 +2,9 @@
 // Trois issues distinctes, affichées discrètement : non configuré, indisponible, hors connexion.
 
 import { ApiError, apiRequest, apiUrlConfigured } from './sync/api';
-import { ensureDeviceToken } from './sync/device';
+import { sessionToken } from './auth';
+import type { AnalysisReport } from './analysisReport';
+import type { AnalysisRequest } from './analysisRequest';
 
 export interface AssistResult {
   kind: 'expense' | 'income' | 'answer' | 'unknown';
@@ -11,35 +13,31 @@ export interface AssistResult {
   answer?: string;
 }
 
-export interface Recommendation {
-  fact: string;
-  saving: number;
-  action: string;
-}
-
-export interface AnalysisPayload {
-  month: string;
-  incomes: number;
-  expenses: number;
-  categories: { name: string; amount: number; previousAmount: number }[];
-  budgets: { name: string; amount: number }[];
-}
-
 export type AiOutcome<T> =
   | { status: 'ok'; value: T }
   | { status: 'non_configure' }
   | { status: 'indisponible' }
   | { status: 'hors_ligne' };
 
-async function call<T>(path: string, body: unknown, pick: (data: { available: boolean } & Record<string, unknown>) => T | undefined): Promise<AiOutcome<T>> {
+const DEFAULT_TIMEOUT_MS = 25_000;
+// L'analyse peut attendre un modèle gratuit lent : le serveur essaie plusieurs modèles avant de répondre.
+const ANALYSIS_TIMEOUT_MS = 45_000;
+
+async function call<T>(
+  path: string,
+  body: unknown,
+  pick: (data: { available: boolean } & Record<string, unknown>) => T | undefined,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<AiOutcome<T>> {
   if (!apiUrlConfigured()) return { status: 'non_configure' };
   try {
-    const token = await ensureDeviceToken();
+    const token = await sessionToken();
+    if (!token) return { status: 'indisponible' };
     const data = await apiRequest<{ available: boolean } & Record<string, unknown>>(path, {
       method: 'POST',
       token,
       body,
-      timeoutMs: 25_000,
+      timeoutMs,
     });
     const value = data.available ? pick(data) : undefined;
     return value === undefined ? { status: 'indisponible' } : { status: 'ok', value };
@@ -53,6 +51,7 @@ export function assistOnline(text: string, today: string): Promise<AiOutcome<Ass
   return call<AssistResult>('/v1/ai/assist', { text, today }, (data) => data.result as AssistResult | undefined);
 }
 
-export function analyseOnline(payload: AnalysisPayload): Promise<AiOutcome<Recommendation[]>> {
-  return call<Recommendation[]>('/v1/ai/recommendations', payload, (data) => data.recommendations as Recommendation[] | undefined);
+// Analyse du mois calculée par le serveur (descriptif, prédictif, prescriptif). Seuls des totaux agrégés partent.
+export function analysisOnline(request: AnalysisRequest): Promise<AiOutcome<AnalysisReport>> {
+  return call<AnalysisReport>('/v1/analysis', request, (data) => data.analysis as AnalysisReport | undefined, ANALYSIS_TIMEOUT_MS);
 }

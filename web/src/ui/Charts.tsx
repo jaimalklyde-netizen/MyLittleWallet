@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import { formatGNF } from '../format';
 
 // Graphiques SVG sans bibliothèque. Couleurs sobres, lisibles dans les trois thèmes.
@@ -172,34 +173,60 @@ export function LineChart({ labels, series, label }: { labels: string[]; series:
   );
 }
 
-// Équivalent textuel d'un graphique, replié pour ne pas encombrer l'écran.
-export function ValueTable({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {
+// Équivalent textuel d'un graphique. Replié par défaut ; le bouton annonce son état (aria-expanded) et se referme.
+// L'état est local : quitter l'écran le replie.
+export function ValueTable({
+  caption,
+  head,
+  rows,
+  openLabel = 'Voir les valeurs',
+  closeLabel = 'Masquer les valeurs',
+}: {
+  caption: string;
+  head: string[];
+  rows: string[][];
+  openLabel?: string;
+  closeLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
-    <details className="chart-table">
-      <summary>Voir les valeurs</summary>
-      <table>
-        <caption className="muted">{caption}</caption>
-        <thead>
-          <tr>
-            {head.map((h) => (
-              <th key={h} scope="col">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row[0]}>
-              {row.map((cell, i) => (
-                <td key={i} className={i > 0 ? 'num' : undefined}>
-                  {cell}
-                </td>
+    <div className="chart-table">
+      <button
+        type="button"
+        className="chart-toggle"
+        aria-expanded={open}
+        aria-controls={id}
+        aria-label={`${open ? closeLabel : openLabel} : ${caption}`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? closeLabel : openLabel}
+      </button>
+      <div id={id} hidden={!open}>
+        <table>
+          <caption className="muted">{caption}</caption>
+          <thead>
+            <tr>
+              {head.map((h) => (
+                <th key={h} scope="col">
+                  {h}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </details>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              <tr key={`${rowIndex}-${row[0]}`}>
+                {row.map((cell, i) => (
+                  <td key={i} className={i > 0 ? 'num' : undefined}>
+                    {cell}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

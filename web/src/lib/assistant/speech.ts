@@ -75,11 +75,24 @@ export function listenOnce(handlers: {
   return () => recognition.abort();
 }
 
-// Lecture à voix haute d'une réponse, en français.
-export function speak(text: string): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+export function isSpeechOutputSupported(): boolean {
+  return typeof window !== 'undefined' && 'speechSynthesis' in window;
+}
+
+// Lecture à voix haute d'une réponse, en français. onEnd est appelée à la fin, en cas d'erreur ou d'arrêt.
+export function speak(text: string, onEnd?: () => void): void {
+  if (!isSpeechOutputSupported()) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = 'fr-FR';
+  if (onEnd) {
+    utterance.onend = onEnd;
+    utterance.onerror = onEnd;
+  }
   window.speechSynthesis.speak(utterance);
+}
+
+export function stopSpeaking(): void {
+  if (!isSpeechOutputSupported()) return;
+  window.speechSynthesis.cancel();
 }

@@ -3,7 +3,10 @@ import Dexie, { type EntityTable } from 'dexie';
 // Données locales de l'appareil (IndexedDB). Source de travail de l'application.
 // Montants : entiers en GNF. Dates : AAAA-MM-JJ (heure locale). Identifiants : UUID générés sur l'appareil.
 
-export type Space = 'personnel' | 'mashia';
+/** Espaces de saisie du compte personnel (accueil, glissement horizontal). */
+export type OperationSpace = 'personnel' | 'investissement' | 'epargne' | 'dette';
+/** Espace d'une opération : un des espaces personnels, ou Mashia (données propres, voir mashia*). */
+export type Space = OperationSpace | 'mashia';
 export type TxType = 'depense' | 'entree' | 'transfert';
 export type SyncStatus = 'local' | 'pending' | 'synced' | 'error';
 
@@ -25,12 +28,24 @@ export interface Profile {
   assistantSpeak?: boolean;
   /** Assistant : enregistrer sans validation (défaut : non, une validation est demandée). */
   assistantAutoSave?: boolean;
-  /** Jeton d'appareil (256 bits, base64url) : généré sur l'appareil, envoyé à chaque appel serveur. */
-  deviceToken?: string;
-  /** Vrai une fois l'appareil enregistré auprès du serveur. */
-  deviceRegistered?: boolean;
+  /** Compte : adresse de connexion et session (jeton de 256 bits, gardé ici, jamais affiché). */
+  accountEmail?: string;
+  sessionToken?: string;
+  /** Localisation des opérations : consentement donné à la création du compte ou plus tard. */
+  locationConsent?: boolean;
+  /** Visite guidée : terminée, ou ne plus afficher. */
+  tourDone?: boolean;
+  tourHidden?: boolean;
+  /** Réglages synchronisés : empreinte de la dernière version connue du serveur, et sa date. */
+  settingsHash?: string;
+  settingsUpdatedAt?: string;
+  /** Dernière lecture complète du serveur (ISO). */
+  lastPullAt?: string;
   /** Dernière synchronisation réussie (ISO). */
   lastSyncAt?: string;
+  /** Ancien jeton d'appareil (v1) : plus utilisé par cette version. */
+  deviceToken?: string;
+  deviceRegistered?: boolean;
   createdAt: string;
 }
 
@@ -39,6 +54,10 @@ export interface Category {
   name: string;
   kind: 'depense' | 'entree';
   active: boolean;
+  /** Espace de la catégorie (absent = personnel). */
+  space?: OperationSpace;
+  /** Motifs prédéfinis proposés à la saisie (ex. « Versement », « Retrait »). */
+  motifs?: string[];
 }
 
 export interface Transaction {
@@ -61,6 +80,10 @@ export interface Transaction {
   receiptJobId?: string;
   receiptStatus?: 'queued' | 'sent' | 'failed' | 'disabled';
   receiptSentAt?: string;
+  /** Position au moment de la saisie (avec le consentement de l'utilisateur). */
+  lat?: number;
+  lon?: number;
+  geoAccuracy?: number;
 }
 
 /** Produit Mashia : prix habituel et coût de revient unitaire (saisi, en GNF entiers). */
@@ -162,7 +185,7 @@ export interface Budget {
   amount: number;
 }
 
-/** Alerte de budget : une par budget, par mois et par seuil (id déterministe, voir lib/budgets.ts). */
+/** Alerte de budget : une par budget, par mois, par seuil et par franchissement (id déterministe, voir lib/budgets.ts). */
 export interface BudgetAlert {
   id: string;
   budgetId: string;
@@ -180,6 +203,22 @@ export interface BudgetAlert {
   label: string;
 }
 
+/** Dernier état connu d'un seuil : au-dessus ou non. Un nouveau dépassement (après une baisse) redéclenche l'alerte. */
+export interface AlertState {
+  /** Clé : budget, mois et seuil. */
+  key: string;
+  above: boolean;
+}
+
+/** Message de la conversation avec l'assistant (historique copiable et écoutable). */
+export interface AssistantMessage {
+  seq?: number;
+  conversation: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+}
+
 class MyLittleWalletDB extends Dexie {
   profile!: EntityTable<Profile, 'id'>;
   categories!: EntityTable<Category, 'id'>;
@@ -188,14 +227,16 @@ class MyLittleWalletDB extends Dexie {
   lexicon!: EntityTable<LexiconEntry, 'key'>;
   budgets!: EntityTable<Budget, 'id'>;
   budgetAlerts!: EntityTable<BudgetAlert, 'id'>;
+  alertStates!: EntityTable<AlertState, 'key'>;
   mashiaProducts!: EntityTable<MashiaProduct, 'id'>;
   mashiaSales!: EntityTable<MashiaSale, 'id'>;
   mashiaPurchases!: EntityTable<MashiaPurchase, 'id'>;
   mashiaCharges!: EntityTable<MashiaCharge, 'id'>;
   mashiaWithdrawals!: EntityTable<MashiaWithdrawal, 'id'>;
+  assistantMessages!: EntityTable<AssistantMessage, 'seq'>;
 
-  constructor() {
-    super('mylittlewallet');
+  constructor(name = 'mylittlewallet') {
+    super(name);
     this.version(1).stores({
       profile: 'id',
       categories: 'id, kind, active',
@@ -213,6 +254,21 @@ class MyLittleWalletDB extends Dexie {
       mashiaCharges: 'id, date, deletedAt',
       mashiaWithdrawals: 'id, date, deletedAt',
     });
+    // Comptes et espaces : catégories par espace, historique de l'assistant, état des seuils d'alerte.
+    this.version(3)
+      .stores({
+        categories: 'id, kind, active, space',
+        alertStates: 'key',
+        assistantMessages: '++seq, conversation, createdAt',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('categories')
+          .toCollection()
+          .modify((category: Category) => {
+            if (!category.space) category.space = 'personnel';
+          });
+      });
   }
 }
 

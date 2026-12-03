@@ -1,7 +1,9 @@
-import type { Budget, BudgetAlert, Category, Transaction } from '../db';
+import type { AlertState, Budget, BudgetAlert, Category, Transaction } from '../db';
 import { formatGNF } from '../format';
 
 // Budgets et alertes (cahier, section 8). Calcul local et immédiat. Seule la dépense de l'espace personnel compte.
+// Une alerte se déclenche à chaque franchissement à la hausse d'un seuil. Une baisse (dépense supprimée, entrée ajoutée)
+// réarme le seuil : une remontée ultérieure déclenche de nouveau une alerte.
 
 export const GLOBAL_BUDGET_ID = 'global';
 // Seuils des budgets par catégorie. Le budget mensuel global n'alerte plus sur son montant : c'est l'alerte sur les entrées.
@@ -13,8 +15,14 @@ export function budgetIdFor(categoryId?: string): string {
   return categoryId ? `cat:${categoryId}` : GLOBAL_BUDGET_ID;
 }
 
+// Clé d'un seuil : budget, mois et seuil. Stable d'une vérification à l'autre (c'est la clé de l'état).
 export function alertId(budgetId: string, month: string, threshold: number): string {
   return `${budgetId}|${month}|${threshold}`;
+}
+
+// Identifiant d'une alerte précise : une même clé peut se déclencher plusieurs fois dans le mois.
+export function crossingId(key: string, triggeredAt: string): string {
+  return `${key}|${triggeredAt}`;
 }
 
 // Dépense du mois d'un budget (global si categoryId absent). Les entrées ne comptent pas.
@@ -43,36 +51,54 @@ export interface AlertInput {
   budgets: Budget[];
   categories: Category[];
   month: string;
-  existingIds: ReadonlySet<string>;
+  /** Dernier état connu de chaque seuil (clé = alertId) : true = au-dessus. Absent = au-dessous. */
+  previous: ReadonlyMap<string, boolean>;
   triggeredAt: string;
 }
 
-// Alertes dues : un seuil atteint et jamais déclenché pour ce budget et ce mois.
-// Une alerte, une fois créée, n'est pas recréée si la dépense baisse puis remonte.
-export function dueAlerts(input: AlertInput): BudgetAlert[] {
-  const due: BudgetAlert[] = [];
+export interface AlertOutcome {
+  /** Alertes déclenchées ici : seulement les franchissements à la hausse. */
+  alerts: BudgetAlert[];
+  /** États à enregistrer pour la prochaine vérification, pour chaque seuil évalué. */
+  states: AlertState[];
+}
+
+interface Evaluation {
+  key: string;
+  above: boolean;
+  alert: Omit<BudgetAlert, 'id' | 'triggeredAt'>;
+}
+
+// Un seuil déclenche seulement s'il est au-dessus maintenant et qu'il était au-dessous (ou inconnu) avant.
+function settle(evaluations: Evaluation[], previous: ReadonlyMap<string, boolean>, triggeredAt: string): AlertOutcome {
+  const alerts: BudgetAlert[] = [];
+  const states: AlertState[] = [];
+  for (const { key, above, alert } of evaluations) {
+    if (above && !(previous.get(key) ?? false)) {
+      alerts.push({ ...alert, id: crossingId(key, triggeredAt), triggeredAt });
+    }
+    states.push({ key, above });
+  }
+  return { alerts, states };
+}
+
+// Alertes dues : un seuil de budget par catégorie vient d'être franchi à la hausse.
+export function dueAlerts(input: AlertInput): AlertOutcome {
+  const evaluations: Evaluation[] = [];
   for (const budget of input.budgets) {
     if (budget.amount <= 0 || budget.id === GLOBAL_BUDGET_ID) continue;
     const spent = monthSpend(input.transactions, input.month, budget.categoryId);
     const categoryName = input.categories.find((c) => c.id === budget.categoryId)?.name ?? 'Autre';
     const label = budget.categoryId ? `Budget ${categoryName}` : 'Budget mensuel';
     for (const threshold of ALERT_THRESHOLDS) {
-      if (spent * 100 < budget.amount * threshold) continue;
-      const id = alertId(budget.id, input.month, threshold);
-      if (input.existingIds.has(id)) continue;
-      due.push({
-        id,
-        budgetId: budget.id,
-        month: input.month,
-        threshold,
-        triggeredAt: input.triggeredAt,
-        spent,
-        budget: budget.amount,
-        label,
+      evaluations.push({
+        key: alertId(budget.id, input.month, threshold),
+        above: spent * 100 >= budget.amount * threshold,
+        alert: { budgetId: budget.id, month: input.month, threshold, spent, budget: budget.amount, label },
       });
     }
   }
-  return due;
+  return settle(evaluations, input.previous, input.triggeredAt);
 }
 
 // Entrées du mois (espace personnel, hors suppressions). Plusieurs entrées s'additionnent.
@@ -90,33 +116,38 @@ export interface IncomeAlertInput {
   transactions: Transaction[];
   month: string;
   percent: number | undefined;
-  existingIds: ReadonlySet<string>;
+  previous: ReadonlyMap<string, boolean>;
   triggeredAt: string;
 }
 
 // Alerte sur les dépenses du mois rapportées aux entrées du mois, au pourcentage choisi par l'utilisateur.
 // Pas d'alerte sans entrée (rien à comparer) ni sans pourcentage (fonction désactivée).
-// Recalculée à chaque appel : plusieurs entrées et plusieurs dépenses sont prises en compte.
-export function incomeAlertDue(input: IncomeAlertInput): BudgetAlert | null {
+// Calculée à chaque appel : plusieurs entrées et plusieurs dépenses sont prises en compte.
+export function incomeAlertDue(input: IncomeAlertInput): AlertOutcome {
   const { percent } = input;
-  if (percent === undefined || percent <= 0) return null;
+  if (percent === undefined || percent <= 0) return { alerts: [], states: [] };
   const incomes = monthIncome(input.transactions, input.month);
-  if (incomes <= 0) return null;
+  if (incomes <= 0) return { alerts: [], states: [] };
   const spent = monthSpend(input.transactions, input.month);
-  if (spent * 100 < incomes * percent) return null;
-  const id = alertId(INCOME_ALERT_ID, input.month, percent);
-  if (input.existingIds.has(id)) return null;
-  return {
-    id,
-    budgetId: INCOME_ALERT_ID,
-    month: input.month,
-    threshold: percent,
-    triggeredAt: input.triggeredAt,
-    spent,
-    budget: incomes,
-    label: INCOME_ALERT_LABEL,
-    basis: 'income',
-  };
+  return settle(
+    [
+      {
+        key: alertId(INCOME_ALERT_ID, input.month, percent),
+        above: spent * 100 >= incomes * percent,
+        alert: {
+          budgetId: INCOME_ALERT_ID,
+          month: input.month,
+          threshold: percent,
+          spent,
+          budget: incomes,
+          label: INCOME_ALERT_LABEL,
+          basis: 'income',
+        },
+      },
+    ],
+    input.previous,
+    input.triggeredAt,
+  );
 }
 
 // Texte de l'alerte, conforme au cahier : « Budget mensuel atteint à 80 % : il reste 300 000 GNF. »

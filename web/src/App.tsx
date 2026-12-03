@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { requestSync } from './lib/sync/engine';
-import { HashRouter, NavLink, Route, Routes } from 'react-router';
+import { HashRouter, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Transaction } from './db';
+import { db, type OperationSpace, type Transaction } from './db';
+import { SPACES, spaceParam } from './lib/spaces';
 import { AssistantPanel } from './features/assistant/AssistantPanel';
+import { GuidedTour } from './features/tour/GuidedTour';
 import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
 import { alertMessage } from './lib/budgets';
@@ -12,11 +14,14 @@ import { notify } from './lib/notify';
 import { Icon, type IconName } from './ui/Icon';
 import { Sheet } from './ui/Sheet';
 import { ToastProvider } from './ui/Toast';
+import { AdminDashboard } from './screens/AdminDashboard';
 import { Analyse } from './screens/Analyse';
+import { AnalyseIA } from './screens/AnalyseIA';
 import { Categories } from './screens/Categories';
 import { History } from './screens/History';
 import { Home } from './screens/Home';
 import { Mashia } from './screens/Mashia';
+import { Login } from './screens/Login';
 import { Onboarding } from './screens/Onboarding';
 import { Settings } from './screens/Settings';
 
@@ -36,7 +41,9 @@ function Shell() {
   const transactions = useLiveQuery(() => db.transactions.toArray(), [], undefined);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], undefined);
   const onboarded = profile?.onboardingDone === true;
+  const signedIn = Boolean(profile?.sessionToken);
   const monthlyBudget = profile?.monthlyBudget;
+  const { pathname } = useLocation();
 
   // Alertes de budget (cahier, section 8) : recalculées à chaque changement de dépense ou de budget, hors ligne compris.
   // Une alerte n'est créée qu'une fois par budget, par mois et par seuil ; une notification système est envoyée si autorisée.
@@ -53,7 +60,7 @@ function Shell() {
 
   // Synchronisation (cahier, section 14) : au démarrage, au retour du réseau et à la reprise de l'onglet.
   useEffect(() => {
-    if (!onboarded) return;
+    if (!onboarded || !signedIn) return;
     void requestSync();
     const onOnline = () => void requestSync();
     const onVisible = () => {
@@ -65,23 +72,28 @@ function Shell() {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [onboarded]);
+  }, [onboarded, signedIn]);
 
-  const [sheet, setSheet] = useState<{ open: boolean; transaction?: Transaction }>({ open: false });
+  const [sheet, setSheet] = useState<{ open: boolean; transaction?: Transaction; space?: OperationSpace }>({ open: false });
   const [assistantOpen, setAssistantOpen] = useState(false);
   const closeSheet = useCallback(() => setSheet({ open: false }), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
   const openEdit = useCallback((transaction: Transaction) => setSheet({ open: true, transaction }), []);
 
+  // Tableau de bord administrateur : hors connexion de l'application, il n'ouvre aucune session sur cet appareil.
+  // Adresse /dev/admin (page statique qui redirige vers /#/dev/admin) ou /#/dev/admin directement.
+  if (window.location.pathname.startsWith('/dev/admin') || pathname.startsWith('/dev/admin')) return <AdminDashboard />;
   if (profile === undefined) return null;
   if (!profile.onboardingDone) return <Onboarding />;
+  if (!profile.sessionToken) return <Login />;
 
   return (
     <div className="app">
       <button
         type="button"
         className="assistant-button"
-        aria-label="Assistant vocal et textuel"
+        aria-label="Bébé Klyde, assistant vocal et textuel"
+        data-tour="assistant"
         onClick={() => setAssistantOpen(true)}
       >
         <Icon name="mic" size={20} />
@@ -95,22 +107,16 @@ function Shell() {
           <Route path="/reglages" element={<Settings />} />
           <Route path="/categories" element={<Categories />} />
           <Route path="/analyse" element={<Analyse />} />
+          <Route path="/analyse-ia" element={<AnalyseIA />} />
         </Routes>
       </main>
 
-      <button
-        type="button"
-        className="fab"
-        aria-label="Nouvelle saisie"
-        onClick={() => setSheet({ open: true })}
-      >
-        <Icon name="plus" size={28} />
-      </button>
+      <FabForHomeAndHistory onNew={(space) => setSheet({ open: true, space })} />
 
       <nav className="tabbar" aria-label="Navigation principale">
         <Tab to="/" label="Accueil" icon="home" end />
         <Tab to="/historique" label="Historique" icon="list" />
-        <Tab to="/mashia" label="Mashia" icon="briefcase" />
+        <Tab to="/mashia" label="Mashia" icon="briefcase" tour="tab-mashia" />
         <Tab to="/reglages" label="Réglages" icon="settings" />
       </nav>
 
@@ -120,20 +126,58 @@ function Shell() {
         onClose={closeSheet}
       >
         {sheet.open && (
-          <ExpenseForm key={sheet.transaction?.id ?? 'new'} transaction={sheet.transaction} onDone={closeSheet} />
+          <>
+            {!sheet.transaction && (
+              <SpaceChooser value={sheet.space ?? 'personnel'} onChange={(space) => setSheet({ open: true, space })} />
+            )}
+            <ExpenseForm
+              key={sheet.transaction?.id ?? `new-${sheet.space ?? 'personnel'}`}
+              transaction={sheet.transaction}
+              space={sheet.space}
+              onDone={closeSheet}
+            />
+          </>
         )}
       </Sheet>
 
-      <Sheet open={assistantOpen} title="Assistant" onClose={closeAssistant}>
+      <Sheet open={assistantOpen} title="Bébé Klyde" onClose={closeAssistant}>
         {assistantOpen && <AssistantPanel onClose={closeAssistant} />}
       </Sheet>
+
+      <GuidedTour />
     </div>
   );
 }
 
-function Tab({ to, label, icon, end = false }: { to: string; label: string; icon: IconName; end?: boolean }) {
+// Le bouton « + » n'apparaît que sur l'accueil et l'historique. Sur l'accueil, la saisie vise l'espace affiché.
+function FabForHomeAndHistory({ onNew }: { onNew: (space: OperationSpace) => void }) {
+  const { pathname } = useLocation();
+  const [params] = useSearchParams();
+  if (pathname !== '/' && pathname !== '/historique') return null;
+  const space = pathname === '/' ? spaceParam(params.get('espace')) : 'personnel';
   return (
-    <NavLink to={to} end={end} className="tab">
+    <button type="button" className="fab" aria-label="Nouvelle saisie" data-tour="new-entry" onClick={() => onNew(space)}>
+      <Icon name="plus" size={28} />
+    </button>
+  );
+}
+
+// Espace d'une nouvelle saisie : préréglé sur l'espace affiché, modifiable dans la feuille.
+function SpaceChooser({ value, onChange }: { value: OperationSpace; onChange: (space: OperationSpace) => void }) {
+  return (
+    <div className="chips chips-scroll" role="group" aria-label="Espace de la saisie">
+      {SPACES.map((space) => (
+        <button key={space.id} type="button" className="chip" aria-pressed={value === space.id} onClick={() => onChange(space.id)}>
+          {space.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Tab({ to, label, icon, end = false, tour }: { to: string; label: string; icon: IconName; end?: boolean; tour?: string }) {
+  return (
+    <NavLink to={to} end={end} className="tab" data-tour={tour}>
       <Icon name={icon} />
       <span>{label}</span>
     </NavLink>

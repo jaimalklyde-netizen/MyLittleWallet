@@ -1,8 +1,18 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useMemo, useState } from 'react';
-import { db, type Transaction } from '../../db';
+import { db, type OperationSpace, type Transaction } from '../../db';
 import { localDate } from '../../format';
-import { learnFromChoice, createTransaction, restoreTransaction, softDeleteTransaction, updateTransaction } from '../../lib/transactions';
+import {
+  learnFromChoice,
+  createTransaction,
+  restoreTransaction,
+  setTransactionLocation,
+  softDeleteTransaction,
+  updateTransaction,
+  type TransactionLocation,
+} from '../../lib/transactions';
+import { getPosition, GEO_MESSAGES, GeoError, locateIfConsented } from '../../lib/geo';
+import { categoriesOfSpace, motifsFor, operationSpaceOf, spaceInfo } from '../../lib/spaces';
 import { suggestCategories } from '../../lib/suggest';
 import { Icon } from '../../ui/Icon';
 import { Numpad } from '../../ui/Numpad';
@@ -22,8 +32,20 @@ function yesterday(): string {
 }
 
 // Formulaire de saisie et de modification (feuille du bas). Le pavé numérique est à l'écran : pas de clavier natif.
-export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction; onDone: () => void }) {
+// Une saisie d'espace (investissement, épargne, dette) utilise les libellés et catégories de cet espace.
+export function ExpenseForm({
+  transaction,
+  space: requestedSpace,
+  onDone,
+}: {
+  transaction?: Transaction;
+  /** Espace d'une nouvelle opération (personnel par défaut). Une modification garde l'espace enregistré. */
+  space?: OperationSpace;
+  onDone: () => void;
+}) {
   const editing = Boolean(transaction);
+  const space: OperationSpace = transaction ? operationSpaceOf(transaction.space) : (requestedSpace ?? 'personnel');
+  const info = spaceInfo(space);
   const toast = useToast();
 
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
@@ -39,28 +61,41 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
   const [date, setDate] = useState(transaction?.date ?? localDate());
   const [confirmedSmall, setConfirmedSmall] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Position : celle déjà enregistrée (modification), ou celle captée avant l'enregistrement (création).
+  const [location, setLocation] = useState<TransactionLocation | undefined>(undefined);
+  const [locating, setLocating] = useState(false);
+  const [geoMessage, setGeoMessage] = useState('');
+  const stored = useLiveQuery(() => (transaction ? db.transactions.get(transaction.id) : undefined), [transaction?.id], undefined);
+  const storedLocation: TransactionLocation | undefined =
+    stored?.lat !== undefined && stored?.lon !== undefined
+      ? { lat: stored.lat, lon: stored.lon, accuracy: stored.geoAccuracy ?? 0 }
+      : undefined;
+  const shownLocation = location ?? storedLocation;
 
   const amount = Number(digits || '0');
   const needsConfirm = amount > 0 && amount < CONFIRM_BELOW && !confirmedSmall;
   const payment = chosenPayment ?? profile?.lastPaymentMode ?? '';
 
+  // Catégories de l'espace. Apprentissage des motifs et montants habituels : seulement pour le personnel.
+  const spaceCategories = categoriesOfSpace(categories, space);
   const suggestion = useMemo(
     () =>
       suggestCategories(motif, amount, type, {
-        categories,
+        categories: spaceCategories,
         transactions: history,
-        personalLexicon: lexicon,
-        typicalAmounts: profile?.typicalAmounts ?? {},
+        personalLexicon: space === 'personnel' ? lexicon : [],
+        typicalAmounts: space === 'personnel' ? (profile?.typicalAmounts ?? {}) : {},
         today: localDate(),
       }),
-    [motif, amount, type, categories, history, lexicon, profile],
+    [motif, amount, type, categories, space, history, lexicon, profile],
   );
 
-  const kindCategories = categories.filter((c) => c.active && c.kind === type);
+  const kindCategories = spaceCategories.filter((c) => c.active && c.kind === type);
   const categoryName = (id?: string) => categories.find((c) => c.id === id)?.name ?? 'Autre';
   // Choix explicite de l'utilisateur, sinon catégorie pré-sélectionnée, sinon première suggestion.
   const effectiveCategory = chosenCategory ?? suggestion.preselect ?? suggestion.items[0];
   const canSave = amount > 0 && !needsConfirm && Boolean(effectiveCategory) && !busy;
+  const motifChoices = motifsFor(effectiveCategory, categories);
 
   function changeDigits(next: string) {
     setDigits(next.replace(/^0+/, '').slice(0, MAX_DIGITS));
@@ -72,6 +107,24 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
     setMotif('');
     setChosenCategory(undefined);
     setConfirmedSmall(false);
+    setLocation(undefined);
+    setGeoMessage('');
+  }
+
+  // Localisation à la demande. Sur une opération existante, la position est enregistrée tout de suite.
+  async function locateNow() {
+    setLocating(true);
+    setGeoMessage('');
+    try {
+      const found = await getPosition();
+      if (transaction) await setTransactionLocation(transaction.id, found);
+      else setLocation(found);
+      setGeoMessage(`Position enregistrée, précision environ ${found.accuracy} m.`);
+    } catch (error) {
+      setGeoMessage(GEO_MESSAGES[error instanceof GeoError ? error.reason : 'unavailable']);
+    } finally {
+      setLocating(false);
+    }
   }
 
   async function save(keepOpen: boolean) {
@@ -92,16 +145,23 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
         onDone();
         return;
       }
-      await createTransaction({
+      const id = await createTransaction({
         type,
         amount,
         motif: label,
         categoryId: effectiveCategory,
         date,
         paymentMode: payment || undefined,
+        location,
+        space,
       });
-      if (motif.trim()) await learnFromChoice(motif, effectiveCategory, suggestion.items[0]);
-      toast.show({ message: type === 'entree' ? 'Entrée enregistrée' : 'Dépense enregistrée' });
+      // Sans position captée ici : localisation automatique si l'utilisateur l'a acceptée, en arrière-plan.
+      if (!location) void locateIfConsented(id);
+      if (space === 'personnel' && motif.trim()) await learnFromChoice(motif, effectiveCategory, suggestion.items[0]);
+      toast.show({
+        message:
+          space !== 'personnel' ? 'Opération enregistrée' : type === 'entree' ? 'Entrée enregistrée' : 'Dépense enregistrée',
+      });
       if (keepOpen) resetForNext();
       else onDone();
     } finally {
@@ -126,10 +186,10 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
     <div className="form">
       <div className="segmented segmented-two" role="group" aria-label="Type de mouvement">
         <button type="button" aria-pressed={type === 'depense'} onClick={() => { setType('depense'); setChosenCategory(undefined); }}>
-          Dépense
+          {info.outLabel}
         </button>
         <button type="button" aria-pressed={type === 'entree'} onClick={() => { setType('entree'); setChosenCategory(undefined); }}>
-          Entrée
+          {info.inLabel}
         </button>
       </div>
 
@@ -158,10 +218,20 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
           value={motif}
           onChange={(e) => setMotif(e.target.value)}
           maxLength={80}
-          placeholder="Ex. riz, taxi, crédit"
+          placeholder={space === 'personnel' ? 'Ex. riz, taxi, crédit' : 'Motif de l’opération'}
           autoComplete="off"
         />
       </label>
+
+      {motifChoices.length > 0 && (
+        <div className="chips" role="group" aria-label="Motifs proposés">
+          {motifChoices.map((choice) => (
+            <button key={choice} type="button" className="chip" aria-pressed={motif === choice} onClick={() => setMotif(choice)}>
+              {choice}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="chips" role="group" aria-label="Catégories suggérées">
         {suggestion.items.map((id) => (
@@ -220,6 +290,24 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
             }}
           />
         </div>
+      </div>
+
+      <div className="field">
+        <span>Position de l’opération</span>
+        <div className="chips">
+          <button type="button" className="chip" disabled={locating} onClick={() => void locateNow()}>
+            {locating ? 'Localisation…' : shownLocation ? 'Mettre à jour la position' : 'Localiser cette opération'}
+          </button>
+        </div>
+        {shownLocation && <p className="muted small">Position enregistrée, précision environ {shownLocation.accuracy} m.</p>}
+        {!shownLocation && !profile?.locationConsent && (
+          <p className="muted small">Localisation automatique désactivée : vous pouvez l’activer dans les réglages.</p>
+        )}
+        {geoMessage && (
+          <p className="muted small" role="status">
+            {geoMessage}
+          </p>
+        )}
       </div>
 
       {transaction && <ReceiptPanel transactionId={transaction.id} />}

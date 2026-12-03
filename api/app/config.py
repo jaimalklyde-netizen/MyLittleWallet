@@ -27,6 +27,8 @@ REQUIRED_FOR_FULL_MODE: tuple[str, ...] = (
     "ALLOWED_ORIGIN",
     "BREVO_API_KEY",
     "EMAIL_FROM",
+    "ADMIN_EMAIL",
+    "CRON_SECRET",
 )
 
 DEFAULT_DATABASE_URL = "sqlite:///./data/mylittlewallet.db"
@@ -42,9 +44,15 @@ class Settings:
     email_from: str
     ai_config_path: str
     ai_keys: dict[str, str] = field(default_factory=dict, repr=False)
-    vapid_private_key: str = field(default='', repr=False)
-    vapid_public_key: str = ''
-    vapid_subject: str = ''
+    vapid_private_key: str = field(default="", repr=False)
+    vapid_public_key: str = ""
+    vapid_subject: str = ""
+    # Administrateur : seule adresse autorisée au tableau de bord (/dev/admin) et propriétaire des données d'origine.
+    admin_email: str = ""
+    # Secret partagé avec la tâche planifiée (rappels d'inactivité). Vide = tâche refusée.
+    cron_secret: str = field(default="", repr=False)
+    # Développement local uniquement : renvoie le code de connexion dans la réponse (jamais en production).
+    dev_otp_echo: bool = False
 
     @property
     def email_enabled(self) -> bool:
@@ -58,6 +66,11 @@ class Settings:
     def auth_enabled(self) -> bool:
         return bool(self.device_token_pepper)
 
+    @property
+    def origins(self) -> list[str]:
+        """Origines autorisées par CORS : une ou plusieurs, séparées par des virgules."""
+        return [origin.strip().rstrip("/") for origin in self.allowed_origin.split(",") if origin.strip()]
+
 
 def normalize_database_url(url: str) -> str:
     """Neon et Supabase donnent « postgresql:// » : on force le pilote psycopg 3 installé."""
@@ -66,6 +79,10 @@ def normalize_database_url(url: str) -> str:
     if url.startswith("postgres://"):
         return "postgresql+psycopg://" + url[len("postgres://") :]
     return url
+
+
+def _flag(value: str) -> bool:
+    return value.strip().lower() in {"1", "true", "oui", "yes"}
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -82,4 +99,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         vapid_private_key=source.get("VAPID_PRIVATE_KEY", "").strip(),
         vapid_public_key=source.get("VAPID_PUBLIC_KEY", "").strip(),
         vapid_subject=source.get("VAPID_SUBJECT", "").strip(),
+        admin_email=source.get("ADMIN_EMAIL", "").strip().lower(),
+        cron_secret=source.get("CRON_SECRET", "").strip(),
+        dev_otp_echo=_flag(source.get("DEV_OTP_ECHO", "")),
     )

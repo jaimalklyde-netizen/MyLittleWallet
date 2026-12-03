@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { db } from '../db';
+import { requestSync } from '../lib/sync/engine';
+import { AuthForm } from '../ui/AuthForm';
 import { writeThemePref, readThemePref, THEME_OPTIONS, type ThemePref } from '../theme';
 import { formatGNF } from '../format';
 
-// Premier lancement, sans compte. Cinq étapes, toutes sautables sauf le thème.
+// Premier lancement : le compte d'abord (adresse, puis code reçu par email), puis les réglages.
+// Un compte qui existe déjà sur le serveur reprend ses réglages : l'accueil s'affiche sans refaire l'onboarding.
 const TYPICAL_AMOUNTS = [
   { id: 'cat-loyer', label: 'Loyer', hint: 'par mois' },
   { id: 'cat-essence', label: 'Carburant', hint: 'par semaine' },
@@ -13,31 +16,35 @@ const TYPICAL_AMOUNTS = [
   { id: 'cat-plaisir', label: 'Loisirs', hint: 'par mois' },
 ];
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PAYMENT_CHOICES = ['Espèces', 'Orange Money', 'MTN MoMo', 'Autre'];
+const STEP_COUNT = 6;
 
 function digitsOnly(value: string): string {
   return value.replace(/\D/g, '').slice(0, 10);
 }
 
 // La fin de l'onboarding passe le profil à onboardingDone : l'accueil s'affiche via la lecture réactive.
-export function Onboarding({ onFinish }: { onFinish?: () => void }) {
+export function Onboarding() {
   const [step, setStep] = useState(0);
   const [theme, setTheme] = useState<ThemePref>(readThemePref);
   const [firstName, setFirstName] = useState('');
-  const [email, setEmail] = useState('');
+  const [payments, setPayments] = useState<string[]>(PAYMENT_CHOICES.slice(0, 3));
+  const [location, setLocation] = useState<boolean>(false);
   const [alertPercent, setAlertPercent] = useState('80');
   const [budget, setBudget] = useState('');
   const [typical, setTypical] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
-  const emailValid = email.trim() === '' || EMAIL_PATTERN.test(email.trim());
-  const last = step === 4;
   const percentValue = Number(alertPercent);
   const percentValid = alertPercent === '' || (percentValue >= 1 && percentValue <= 200);
 
   function chooseTheme(pref: ThemePref) {
     setTheme(pref);
     writeThemePref(pref);
+  }
+
+  function togglePayment(mode: string) {
+    setPayments((current) => (current.includes(mode) ? current.filter((item) => item !== mode) : [...current, mode]));
   }
 
   async function finish(skipAll: boolean) {
@@ -54,7 +61,10 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
       await db.profile.put({
         ...current,
         firstName: !skipAll && firstName.trim() ? firstName.trim() : current.firstName,
-        email: !skipAll && emailValid && email.trim() ? email.trim() : current.email,
+        // Adresse des reçus et des alertes : celle du compte, par défaut.
+        email: current.email ?? current.accountEmail,
+        paymentModes: !skipAll && payments.length > 0 ? payments : current.paymentModes,
+        locationConsent: !skipAll ? location : current.locationConsent ?? false,
         alertPercent: !skipAll && percentValid && percentValue > 0 ? Math.round(percentValue) : undefined,
         monthlyBudget: !skipAll && Number(budget) > 0 ? Number(budget) : current.monthlyBudget,
         typicalAmounts: amounts,
@@ -62,21 +72,32 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
       });
     }
     setSaving(false);
-    onFinish?.();
+    void requestSync();
   }
 
   return (
     <div className="onboarding">
-      <div className="onboarding-progress" aria-label={`Étape ${step + 1} sur 5`}>
-        {[0, 1, 2, 3, 4].map((i) => (
+      <div className="onboarding-progress" aria-label={`Étape ${step + 1} sur ${STEP_COUNT}`}>
+        {Array.from({ length: STEP_COUNT }, (_, i) => (
           <span key={i} className={i <= step ? 'dot dot-on' : 'dot'} />
         ))}
       </div>
 
       {step === 0 && (
         <section className="onboarding-step">
+          <h1 className="title">Votre compte</h1>
+          <p className="muted">
+            Entrez votre adresse email : un code de connexion vous est envoyé. Une fois connectée, vous restez connectée
+            sur cet appareil.
+          </p>
+          <AuthForm onDone={() => setStep(1)} submitLabel="Continuer" />
+        </section>
+      )}
+
+      {step === 1 && (
+        <section className="onboarding-step">
           <h1 className="title">Bienvenue</h1>
-          <p className="muted">Enregistrez vos dépenses et vos entrées, sans compte et sans connexion.</p>
+          <p className="muted">Enregistrez vos dépenses et vos entrées, même sans connexion.</p>
           <label className="field">
             <span>Prénom (facultatif)</span>
             <input value={firstName} onChange={(e) => setFirstName(e.target.value)} maxLength={40} autoComplete="given-name" />
@@ -94,26 +115,38 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
         </section>
       )}
 
-      {step === 1 && (
+      {step === 2 && (
         <section className="onboarding-step">
-          <h1 className="title">Reçus et alertes</h1>
-          <p className="muted">Adresse pour recevoir vos reçus et les alertes de budget. Facultatif.</p>
-          <label className="field">
-            <span>Adresse email</span>
-            <input
-              type="email"
-              inputMode="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="email"
-              placeholder="vous@exemple.com"
-            />
-          </label>
-          {!emailValid && <p className="error">Adresse email incorrecte.</p>}
+          <h1 className="title">Paiement et localisation</h1>
+          <div className="field">
+            <span>Modes de paiement que vous utilisez</span>
+            <div className="chips" role="group" aria-label="Modes de paiement">
+              {PAYMENT_CHOICES.map((mode) => (
+                <button key={mode} type="button" className="chip" aria-pressed={payments.includes(mode)} onClick={() => togglePayment(mode)}>
+                  {mode}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span>Enregistrer la position de chaque opération ?</span>
+            <div className="segmented segmented-two" role="group" aria-label="Localisation des opérations">
+              <button type="button" aria-pressed={location} onClick={() => setLocation(true)}>
+                Oui, avec mon accord
+              </button>
+              <button type="button" aria-pressed={!location} onClick={() => setLocation(false)}>
+                Plus tard
+              </button>
+            </div>
+            <p className="muted small">
+              La position améliore les prévisions. Elle reste dans vos données et peut être localisée ou retirée à tout moment
+              dans les réglages.
+            </p>
+          </div>
         </section>
       )}
 
-      {step === 2 && (
+      {step === 3 && (
         <section className="onboarding-step">
           <h1 className="title">Alerte de dépenses</h1>
           <p className="muted">
@@ -133,7 +166,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
         </section>
       )}
 
-      {step === 3 && (
+      {step === 4 && (
         <section className="onboarding-step">
           <h1 className="title">Budget mensuel</h1>
           <p className="muted">Montant affiché sur l’accueil. Facultatif.</p>
@@ -141,7 +174,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
             <span>Budget par mois (GNF)</span>
             <input
               inputMode="numeric"
-              value={budget ? Number(budget).toLocaleString('fr-FR').replace(/ /g, ' ') : ''}
+              value={budget ? Number(budget).toLocaleString('fr-FR').replace(/ /g, ' ') : ''}
               onChange={(e) => setBudget(digitsOnly(e.target.value))}
               placeholder="0"
             />
@@ -150,7 +183,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
         </section>
       )}
 
-      {step === 4 && (
+      {step === 5 && (
         <section className="onboarding-step">
           <h1 className="title">Montants habituels</h1>
           <p className="muted">Ils aident à reconnaître la catégorie de vos dépenses. Facultatif.</p>
@@ -161,7 +194,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
               </span>
               <input
                 inputMode="numeric"
-                value={typical[item.id] ? Number(typical[item.id]).toLocaleString('fr-FR').replace(/ /g, ' ') : ''}
+                value={typical[item.id] ? Number(typical[item.id]).toLocaleString('fr-FR').replace(/ /g, ' ') : ''}
                 onChange={(e) => setTypical({ ...typical, [item.id]: digitsOnly(e.target.value) })}
                 placeholder="0"
               />
@@ -170,28 +203,26 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
         </section>
       )}
 
-      <div className="onboarding-actions">
-        {step > 0 && (
+      {step > 0 && (
+        <div className="onboarding-actions">
           <button type="button" className="btn-secondary" onClick={() => setStep(step - 1)}>
             Retour
           </button>
-        )}
-        {!last && (
-          <button type="button" className="btn-primary" disabled={(!emailValid && step === 1) || (!percentValid && step === 2)} onClick={() => setStep(step + 1)}>
-            Continuer
-          </button>
-        )}
-        {last && (
-          <button type="button" className="btn-primary" disabled={saving} onClick={() => void finish(false)}>
-            Commencer
-          </button>
-        )}
-        {step > 0 && (
+          {step < STEP_COUNT - 1 && (
+            <button type="button" className="btn-primary" disabled={(step === 3 && !percentValid)} onClick={() => setStep(step + 1)}>
+              Continuer
+            </button>
+          )}
+          {step === STEP_COUNT - 1 && (
+            <button type="button" className="btn-primary" disabled={saving} onClick={() => void finish(false)}>
+              Commencer
+            </button>
+          )}
           <button type="button" className="link-button" disabled={saving} onClick={() => void finish(true)}>
             Passer et commencer
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

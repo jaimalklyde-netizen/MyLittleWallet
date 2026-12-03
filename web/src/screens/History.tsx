@@ -2,8 +2,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db, type Transaction } from '../db';
 import { currentMonth, formatDayLabel, formatGNF, localDate } from '../format';
+import { InvoiceForm } from '../features/invoice/InvoiceForm';
+import { historyDocument, shortDate } from '../lib/exports';
 import { normalizeMotif } from '../lib/normalize';
-import { activeTransactions, daysBetween } from '../lib/stats';
+import { buildPdf } from '../lib/pdf';
+import { allOperations, operationSpaceOf, spaceInfo } from '../lib/spaces';
+import { daysBetween } from '../lib/stats';
+import { PdfExport } from '../ui/PdfExport';
+import { Sheet } from '../ui/Sheet';
 
 type Period = 'today' | 'week' | 'month' | 'all';
 type Kind = 'all' | 'depense' | 'entree';
@@ -32,24 +38,28 @@ function inPeriod(t: Transaction, period: Period): boolean {
   return true;
 }
 
-// Historique : filtres, recherche dans le motif, toucher une ligne pour modifier.
+// Historique : filtres, recherche dans le motif, toucher une ligne pour modifier, « Facture » pour une facture, export PDF de la liste.
 export function History({ onEdit }: { onEdit: (tx: Transaction) => void }) {
   const [period, setPeriod] = useState<Period>('month');
   const [kind, setKind] = useState<Kind>('all');
   const [query, setQuery] = useState('');
+  const [invoiceFor, setInvoiceFor] = useState<Transaction | null>(null);
 
   const all = useLiveQuery(() => db.transactions.toArray(), [], []);
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
+  const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
 
   const needle = normalizeMotif(query);
-  const filtered = activeTransactions(all).filter(
+  const filtered = allOperations(all).filter(
     (t) =>
       inPeriod(t, period) &&
       (kind === 'all' || t.type === kind) &&
       (needle === '' || normalizeMotif(t.motif).includes(needle)),
   );
   const groups = groupByDate(filtered);
+  const today = localDate();
+  const periodLabel = PERIODS.find((p) => p.value === period)?.label ?? '';
 
   return (
     <>
@@ -81,6 +91,27 @@ export function History({ onEdit }: { onEdit: (tx: Transaction) => void }) {
         ))}
       </div>
 
+      <div>
+        <PdfExport
+          tour="history-export"
+          build={() =>
+            buildPdf(
+              historyDocument(
+                {
+                  period: periodLabel,
+                  transactions: filtered,
+                  categoryName: (id?: string) => (id ? categoryName.get(id) : undefined) ?? 'Autre',
+                },
+                shortDate(today),
+              ),
+            )
+          }
+          filename={`historique-${today}.pdf`}
+          subject={`Historique du ${shortDate(today)}`}
+          accountEmail={profile?.accountEmail}
+        />
+      </div>
+
       {groups.length === 0 && <p className="empty">Aucun mouvement pour ces filtres.</p>}
 
       {groups.map(([date, items]) => (
@@ -88,21 +119,50 @@ export function History({ onEdit }: { onEdit: (tx: Transaction) => void }) {
           <h2 className="day-title">{formatDayLabel(date)}</h2>
           <div className="card list">
             {items.map((t) => (
-              <button type="button" className="row row-button" key={t.id} onClick={() => onEdit(t)}>
-                <div className="row-main">
-                  <p className="row-label">{t.motif}</p>
-                  <p className="row-sub muted">{t.categoryId ? (categoryName.get(t.categoryId) ?? '') : ''}</p>
-                </div>
-                <p className={`num ${t.type === 'entree' ? 'income' : 'expense'}`}>
-                  {t.type === 'entree' ? '+' : '−'} {formatGNF(t.amount)}
-                </p>
-              </button>
+              <div className="row history-row" key={t.id}>
+                <button type="button" className="row-button history-open" onClick={() => onEdit(t)}>
+                  <div className="row-main">
+                    <p className="row-label">{t.motif}</p>
+                    <p className="row-sub muted">{rowSubtitle(t, t.categoryId ? (categoryName.get(t.categoryId) ?? '') : '')}</p>
+                  </div>
+                  <p className={`num ${t.type === 'entree' ? 'income' : 'expense'}`}>
+                    {t.type === 'entree' ? '+' : '−'} {formatGNF(t.amount)}
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  className="chip history-invoice"
+                  onClick={() => setInvoiceFor(t)}
+                  aria-label={`Facture pour ${t.motif || 'ce mouvement'}`}
+                >
+                  Facture
+                </button>
+              </div>
             ))}
           </div>
         </section>
       ))}
+
+      <Sheet open={invoiceFor !== null} title="Facture" onClose={() => setInvoiceFor(null)}>
+        {invoiceFor && (
+          <InvoiceForm
+            transaction={invoiceFor}
+            categoryName={categoryName.get(invoiceFor.categoryId ?? '') ?? 'Prestation'}
+            issuer={profile?.firstName}
+            accountEmail={profile?.accountEmail}
+            onDone={() => setInvoiceFor(null)}
+          />
+        )}
+      </Sheet>
     </>
   );
+}
+
+// Sous-titre d'une ligne : l'espace (sauf personnel), puis la catégorie.
+function rowSubtitle(t: Transaction, category: string): string {
+  const space = operationSpaceOf(t.space);
+  if (space === 'personnel') return category;
+  return [spaceInfo(space).label, category].filter(Boolean).join(' · ');
 }
 
 function groupByDate(items: Transaction[]): [string, Transaction[]][] {

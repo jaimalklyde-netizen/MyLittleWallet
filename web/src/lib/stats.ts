@@ -67,3 +67,28 @@ export function spendingByDay(items: Transaction[], month: string): number[] {
   }
   return perDay;
 }
+
+export const WEEKDAY_LABELS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] as const;
+
+// Lundi = 0 … dimanche = 6.
+function weekdayIndex(date: Date): number {
+  return (date.getDay() + 6) % 7;
+}
+
+// Dépenses du mois par jour de la semaine, et moyenne par occurrence de ce jour (jours écoulés seulement si upToDay est donné).
+export function spendingByWeekday(items: Transaction[], month: string, upToDay?: number): { totals: number[]; averages: number[] } {
+  const [year, m] = month.split('-').map(Number);
+  const days = new Date(year, m, 0).getDate();
+  const last = Math.min(days, upToDay ?? days);
+  const occurrences = new Array<number>(7).fill(0);
+  for (let day = 1; day <= last; day += 1) occurrences[weekdayIndex(new Date(year, m - 1, day))] += 1;
+  const totals = new Array<number>(7).fill(0);
+  for (const t of items) {
+    if (t.type !== 'depense' || !t.date.startsWith(month)) continue;
+    const day = Number(t.date.slice(8, 10));
+    if (day < 1 || day > last) continue;
+    totals[weekdayIndex(new Date(year, m - 1, day))] += t.amount;
+  }
+  const averages = totals.map((total, index) => (occurrences[index] > 0 ? total / occurrences[index] : 0));
+  return { totals, averages };
+}

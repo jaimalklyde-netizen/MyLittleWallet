@@ -12,7 +12,10 @@ import {
   SaleReceiptForm,
   WithdrawalForm,
 } from '../features/mashia/MashiaForms';
-import { BarChart, DonutChart } from '../ui/Charts';
+import { mashiaDocument, shortDate } from '../lib/exports';
+import { buildPdf } from '../lib/pdf';
+import { BarChart, DonutChart, ValueTable } from '../ui/Charts';
+import { PdfExport } from '../ui/PdfExport';
 import { Sheet } from '../ui/Sheet';
 import { useToast } from '../ui/Toast';
 
@@ -157,13 +160,22 @@ export function Mashia() {
         {weeks.length === 0 ? (
           <p className="muted">Aucune vente sur la période.</p>
         ) : (
-          <BarChart
-            values={weeks.map((w) => w.revenue)}
-            labels={weeks.map((w) => weekLabel(w.weekStart))}
-            average={0}
-            label="Chiffre d’affaires par semaine"
-            labelEvery={1}
-          />
+          <>
+            <BarChart
+              values={weeks.map((w) => w.revenue)}
+              labels={weeks.map((w) => weekLabel(w.weekStart))}
+              average={0}
+              label="Chiffre d’affaires par semaine"
+              labelEvery={1}
+            />
+            <ValueTable
+              caption="Chiffre d’affaires par semaine"
+              head={['Semaine du', 'Chiffre d’affaires']}
+              rows={weeks.map((w) => [weekLabel(w.weekStart), formatGNF(w.revenue)])}
+              openLabel="Voir la liste"
+              closeLabel="Masquer la liste"
+            />
+          </>
         )}
       </section>
 
@@ -199,7 +211,16 @@ export function Mashia() {
         {natures.length === 0 ? (
           <p className="muted">Aucune charge sur la période.</p>
         ) : (
-          <DonutChart items={natures.slice(0, 6).map((n) => ({ label: n.nature, value: n.amount }))} />
+          <>
+            <DonutChart items={natures.slice(0, 6).map((n) => ({ label: n.nature, value: n.amount }))} />
+            <ValueTable
+              caption="Charges par nature"
+              head={['Nature', 'Montant']}
+              rows={natures.map((n) => [n.nature, formatGNF(n.amount)])}
+              openLabel="Voir la liste"
+              closeLabel="Masquer la liste"
+            />
+          </>
         )}
       </section>
 
@@ -350,6 +371,20 @@ export function Mashia() {
           </ul>
         )}
       </section>
+
+      <PdfExport
+        build={() =>
+          buildPdf(
+            mashiaDocument(
+              { period: PERIODS.find((p) => p.value === period)?.label ?? '', range, summary, sales, purchases, charges, products },
+              shortDate(today),
+            ),
+          )
+        }
+        filename={`mashia-${range.from}-${range.to}.pdf`}
+        subject={`Mashia : listes du ${shortDate(range.from)} au ${shortDate(range.to)}`}
+        accountEmail={profile?.accountEmail}
+      />
 
       <Sheet open={sheet.kind !== null} title={sheet.kind ? SHEET_TITLES[sheet.kind] : ''} onClose={close}>
         {sheet.kind === 'sale' && <SaleForm onDone={close} />}

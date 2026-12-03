@@ -1,15 +1,18 @@
 import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
+import { relaunchTour } from '../features/tour/GuidedTour';
 import { setBudget } from '../lib/budgetStore';
 import { GLOBAL_BUDGET_ID } from '../lib/budgets';
+import { categoriesOfSpace } from '../lib/spaces';
 import { isValidEmail } from '../lib/email';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
 import { enablePush, pushConfigured, pushSupported, type PushResult } from '../lib/push';
 import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
+import { logout } from '../lib/auth';
 import { readThemePref, THEME_OPTIONS, writeThemePref, type ThemePref } from '../theme';
 
 export function Settings() {
@@ -18,10 +21,13 @@ export function Settings() {
   const [permission, setPermission] = useState(notificationPermission);
   const [pushMessage, setPushMessage] = useState('');
   const [alertDraft, setAlertDraft] = useState<string | null>(null);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
   const sync = useSyncExternalStore(subscribeSync, getSyncSnapshot);
+  const navigate = useNavigate();
 
   useEffect(() => {
     void isStoragePersistent().then(setPersistent);
@@ -62,13 +68,53 @@ export function Settings() {
     setAlertDraft(null);
   }
 
+  // Localisation : consentement ici ou à la création du compte. Retirer le consentement arrête les relevés.
+  function setLocationConsent(value: boolean) {
+    void db.profile.update('me', { locationConsent: value });
+  }
+
+  async function signOut() {
+    setLoggingOut(true);
+    await logout();
+    setLoggingOut(false);
+    setConfirmingLogout(false);
+  }
+
   // Budget global : ligne « global » ou, à défaut, montant saisi à l'onboarding.
   const globalAmount = budgetRows.find((b) => b.id === GLOBAL_BUDGET_ID)?.amount ?? profile?.monthlyBudget ?? 0;
-  const expenseCategories = categories.filter((c) => c.active && c.kind === 'depense');
+  // Budgets : seulement les dépenses du quotidien (les catégories des autres espaces n'y entrent pas).
+  const expenseCategories = categoriesOfSpace(categories, 'personnel').filter((c) => c.active && c.kind === 'depense');
 
   return (
     <>
-      <h1 className="title">Réglages</h1>
+      <h1 className="title" data-tour="settings-title">
+        Réglages
+      </h1>
+
+      <section className="card" aria-labelledby="compte-title">
+        <h2 id="compte-title" className="section-title">
+          Compte
+        </h2>
+        <p className="muted">
+          Connectée avec <span className="num">{profile?.accountEmail ?? profile?.email ?? 'une adresse non renseignée'}</span>.
+          Vos données et vos réglages restent sur cet appareil et sur le serveur.
+        </p>
+        <div className="field">
+          <span>Localiser chaque opération</span>
+          <div className="segmented segmented-two" role="group" aria-label="Localiser chaque opération">
+            <button type="button" aria-pressed={profile?.locationConsent !== true} onClick={() => setLocationConsent(false)}>
+              Non
+            </button>
+            <button type="button" aria-pressed={profile?.locationConsent === true} onClick={() => setLocationConsent(true)}>
+              Oui
+            </button>
+          </div>
+        </div>
+        <p className="muted small">
+          Avec votre accord, la position est enregistrée à chaque saisie, pour mieux prévoir vos dépenses. Chaque opération
+          peut aussi être localisée à la demande depuis l’historique.
+        </p>
+      </section>
 
       <section className="card" aria-labelledby="theme-title">
         <h2 id="theme-title" className="section-title">
@@ -215,6 +261,45 @@ export function Settings() {
               : 'Stockage non protégé : exportez une sauvegarde régulièrement.'}
         </p>
       </section>
+
+      <section className="card" aria-labelledby="visite-title">
+        <h2 id="visite-title" className="section-title">
+          Visite guidée
+        </h2>
+        <p className="muted small">Revoir la présentation des espaces, du bouton +, de l’analyse, de l’historique et de Bébé Klyde.</p>
+        <div className="actions">
+          <button type="button" className="btn-secondary" onClick={() => void relaunchTour().then(() => navigate('/'))}>
+            Revoir la visite
+          </button>
+        </div>
+      </section>
+
+      <section className="card logout-card" aria-labelledby="logout-title">
+        <h2 id="logout-title" className="section-title">
+          Déconnexion
+        </h2>
+        {!confirmingLogout ? (
+          <button type="button" className="btn-danger" onClick={() => setConfirmingLogout(true)}>
+            Se déconnecter
+          </button>
+        ) : (
+          <div role="alertdialog" aria-labelledby="logout-question" aria-describedby="logout-detail">
+            <p id="logout-question">Voulez-vous vraiment vous déconnecter ?</p>
+            <p className="muted small" id="logout-detail">
+              Vos données, votre compte et vos réglages restent sur cet appareil. À la prochaine connexion, vous reprenez là où
+              vous vous êtes arrêtée.
+            </p>
+            <div className="onboarding-actions">
+              <button type="button" className="btn-danger" disabled={loggingOut} onClick={() => void signOut()}>
+                {loggingOut ? 'Déconnexion…' : 'Oui, me déconnecter'}
+              </button>
+              <button type="button" className="btn-secondary" disabled={loggingOut} onClick={() => setConfirmingLogout(false)}>
+                Annuler
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
     </>
   );
 }
@@ -228,8 +313,10 @@ function serverLine(sync: SyncSnapshot): string {
       return 'Serveur injoignable pour l’instant. Les données restent sur cet appareil.';
     case 'waking':
       return 'Service en réveil : la synchronisation reprendra dans un instant.';
-    case 'refused':
-      return 'Cet appareil n’est plus autorisé à synchroniser.';
+    case 'expired':
+      return 'Reconnexion nécessaire pour synchroniser. Vos données restent sur cet appareil.';
+    case 'signed-out':
+      return 'Connectez-vous pour envoyer vos données au serveur.';
     case 'unconfigured':
       return 'Serveur non configuré pour la synchronisation.';
     default:

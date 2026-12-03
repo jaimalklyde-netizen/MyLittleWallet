@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import re
+from typing import Any
 
 import httpx
 
@@ -27,6 +28,12 @@ class EmailError(Exception):
 
 def is_valid_address(address: str) -> bool:
     return len(address) <= 254 and _EMAIL_RE.fullmatch(address) is not None
+
+
+def safe_filename(name: str) -> str:
+    """Nom de pièce jointe sûr : lettres, chiffres, point, tiret ; extension .pdf imposée."""
+    base = re.sub(r"[^A-Za-z0-9._-]+", "-", name.strip()).strip("-.")[:80] or "document"
+    return base if base.lower().endswith(".pdf") else f"{base}.pdf"
 
 
 def format_gnf(amount: int) -> str:
@@ -112,6 +119,37 @@ def render_budget_alert(*, label: str, threshold: int, spent: int, budget: int, 
     return subject, body
 
 
+def render_otp(code: str) -> tuple[str, str]:
+    """Code de connexion à usage unique (valable 10 minutes)."""
+    subject = "Votre code de connexion MyLittleWallet"
+    body = _page(
+        "Code de connexion",
+        [("Code", code)],
+        "Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.",
+        intro="Saisissez ce code dans MyLittleWallet. Il est valable 10 minutes et ne peut être utilisé qu'une fois.",
+    )
+    return subject, body
+
+
+def render_reminder() -> tuple[str, str]:
+    """Rappel d'inactivité : aucune saisie depuis 24 heures."""
+    subject = "Rappel : aucune saisie depuis 24 heures"
+    body = _page(
+        "Rappel de saisie",
+        [("Application", "MyLittleWallet")],
+        "Vous recevez ce rappel au plus une fois par jour.",
+        intro="Aucune dépense ni entrée n'a été enregistrée depuis 24 heures. Ouvrez l'application pour saisir vos mouvements.",
+    )
+    return subject, body
+
+
+def render_document(*, title: str, message: str, filename: str) -> str:
+    """Corps d'un email qui joint un document (PDF). Le texte libre est échappé ; le document est en pièce jointe."""
+    text = message.strip()
+    intro = text if text else "Le document demandé est joint à ce message."
+    return _page(title, [("Fichier joint", filename)], "Envoyé depuis MyLittleWallet.", intro=intro)
+
+
 async def send_brevo(
     client: httpx.AsyncClient,
     *,
@@ -120,18 +158,25 @@ async def send_brevo(
     to: str,
     subject: str,
     html_content: str,
+    attachment: list[dict[str, str]] | None = None,
 ) -> str:
-    """Envoi via l'API transactionnelle Brevo. Renvoie l'identifiant de message."""
+    """Envoi via l'API transactionnelle Brevo. Renvoie l'identifiant de message.
+
+    attachment : pièces jointes au format Brevo, {"name": ..., "content": <base64>}.
+    """
+    payload: dict[str, Any] = {
+        "sender": {"email": sender, "name": SENDER_NAME},
+        "to": [{"email": to}],
+        "subject": subject,
+        "htmlContent": html_content,
+    }
+    if attachment:
+        payload["attachment"] = attachment
     try:
         response = await client.post(
             BREVO_URL,
             headers={"api-key": api_key, "accept": "application/json", "content-type": "application/json"},
-            json={
-                "sender": {"email": sender, "name": SENDER_NAME},
-                "to": [{"email": to}],
-                "subject": subject,
-                "htmlContent": html_content,
-            },
+            json=payload,
             timeout=15.0,
         )
     except httpx.HTTPError as exc:

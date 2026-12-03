@@ -43,25 +43,41 @@ def enqueue(
     html: str,
     receipt_number: str | None,
     now: datetime,
+    user_id: str | None = None,
+    held: bool = False,
 ) -> EmailJob:
-    """Crée le job, ou renvoie celui qui existe déjà (idempotence)."""
+    """Crée le job, ou renvoie celui qui existe déjà (idempotence).
+
+    held=True : le job attend que l'appareil du compte se reconnecte (voir release_held).
+    """
     existing = session.get(EmailJob, job_id)
     if existing is not None:
         return existing
     job = EmailJob(
         id=job_id,
+        user_id=user_id,
         kind=kind,
         to_address=to_address,
         subject=subject,
         html=html,
         receipt_number=receipt_number,
-        status="queued",
+        status="held" if held else "queued",
         attempts=0,
-        next_attempt_at=now,
+        next_attempt_at=None if held else now,
         created_at=now,
     )
     session.add(job)
     return job
+
+
+def release_held(session: Session, user_id: str, now: datetime) -> int:
+    """Libère les emails tenus pour le compte : l'appareil vient de se reconnecter. Renvoie le nombre libéré."""
+    jobs = session.scalars(select(EmailJob).where(EmailJob.user_id == user_id, EmailJob.status == "held")).all()
+    for job in jobs:
+        job.status = "queued"
+        job.next_attempt_at = now
+    session.flush()
+    return len(jobs)
 
 
 async def attempt_job(session: Session, client: httpx.AsyncClient, settings: Settings, job: EmailJob, now: datetime) -> None:

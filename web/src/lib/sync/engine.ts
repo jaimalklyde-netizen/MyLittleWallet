@@ -1,20 +1,26 @@
-// Moteur de synchronisation (cahier, section 14).
-// - La file se vide quand un appel de contrôle réussit : le réseau « en ligne » du navigateur ne suffit pas.
+// Moteur de synchronisation (cahier, section 14), avec comptes.
+// - Connexion : une session (jeton) gardée sur l'appareil. Sans session, rien n'est envoyé ; les données restent locales.
+// - La file se vide dès qu'un appel réussit : le réseau « en ligne » du navigateur ne suffit pas.
 // - Idempotence : chaque événement porte un UUID, le serveur ignore les doublons.
 // - Relances : 5 s, 15 s, 1 min, 5 min, 15 min, puis toutes les 15 min.
+// - Lecture du serveur : au plus toutes les 5 minutes, et à chaque connexion.
 // - Aucun message d'erreur bloquant : l'état est seulement affiché discrètement.
 
 import { db } from '../../db';
+import { applyRemote, currentSnapshot, markPushed, planSettings, snapshotHash, type RemoteProfile } from '../settingsSync';
 import { apiRequest, apiUrlConfigured, ApiError } from './api';
-import { ensureDeviceToken } from './device';
+import { mergePull, type PullData } from './pullSync';
 
 export interface Features {
   email: boolean;
   ai: boolean;
   sheets: boolean;
+  push?: boolean;
+  login?: boolean;
 }
 
-export type SyncStatus = 'off' | 'idle' | 'waking' | 'offline' | 'syncing' | 'refused' | 'unconfigured';
+/** off : serveur non configuré ; signed-out : pas de session ; expired : session refusée (reconnexion) ; */
+export type SyncStatus = 'off' | 'signed-out' | 'expired' | 'idle' | 'waking' | 'offline' | 'syncing' | 'unconfigured';
 
 export interface SyncSnapshot {
   status: SyncStatus;
@@ -39,6 +45,7 @@ interface JobResponse {
 
 export const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 60_000, 300_000, 900_000];
 export const BATCH_SIZE = 100;
+export const PULL_INTERVAL_MS = 5 * 60_000;
 const WAKING_AFTER_MS = 3_000;
 const HEALTH_TIMEOUT_MS = 20_000;
 
@@ -53,6 +60,7 @@ const listeners = new Set<() => void>();
 let failures = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let running: Promise<void> | undefined;
+let pullRequested = false;
 
 export function getSyncSnapshot(): SyncSnapshot {
   return snapshot;
@@ -75,8 +83,9 @@ function scheduleRetry(): void {
   timer = setTimeout(() => void requestSync(), retryDelay(failures));
 }
 
-// Lance une synchronisation, ou attend celle qui tourne déjà.
-export function requestSync(): Promise<void> {
+// Lance une synchronisation, ou attend celle qui tourne déjà. pull : relire le serveur tout de suite.
+export function requestSync(options: { pull?: boolean } = {}): Promise<void> {
+  if (options.pull) pullRequested = true;
   if (!apiUrlConfigured()) {
     if (snapshot.status !== 'off') publish({ status: 'off', features: null });
     return Promise.resolve();
@@ -90,7 +99,12 @@ export function requestSync(): Promise<void> {
 }
 
 async function runSync(): Promise<void> {
-  const token = await ensureDeviceToken();
+  const profile = await db.profile.get('me');
+  const token = profile?.sessionToken;
+  if (!token) {
+    publish({ status: 'signed-out', features: snapshot.features });
+    return;
+  }
   const waking = setTimeout(() => publish({ status: 'waking', features: snapshot.features }), WAKING_AFTER_MS);
   let health: HealthResponse;
   try {
@@ -109,15 +123,26 @@ async function runSync(): Promise<void> {
   }
   publish({ status: 'syncing', features: health.features });
   try {
-    await ensureRegistered(token);
     await flushOutbox(token);
+    const due = !profile.lastPullAt || Date.now() - Date.parse(profile.lastPullAt) >= PULL_INTERVAL_MS;
+    if (pullRequested || due) {
+      pullRequested = false;
+      const data = await apiRequest<PullData>('/v1/sync/pull', { token });
+      await mergePull(data);
+      await reconcileSettings(token, data.profile);
+      await db.profile.update('me', { lastPullAt: new Date().toISOString() });
+    } else {
+      await reconcileSettings(token, null);
+    }
     await refreshReceipts(token);
     await db.profile.update('me', { lastSyncAt: new Date().toISOString() });
     failures = 0;
     publish({ status: 'idle', features: health.features });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 403) {
-      publish({ status: 'refused', features: health.features });
+    if (error instanceof ApiError && error.status === 401) {
+      // Session révoquée ou expirée : les données restent sur l'appareil, il faut se reconnecter.
+      await db.profile.update('me', { sessionToken: undefined });
+      publish({ status: 'expired', features: health.features });
       return;
     }
     failures += 1;
@@ -126,11 +151,24 @@ async function runSync(): Promise<void> {
   }
 }
 
-async function ensureRegistered(token: string): Promise<void> {
+async function reconcileSettings(token: string, remote: RemoteProfile | null): Promise<void> {
   const profile = await db.profile.get('me');
-  if (profile?.deviceRegistered) return;
-  await apiRequest<{ ok: boolean }>('/v1/device/register', { method: 'POST', token });
-  await db.profile.update('me', { deviceRegistered: true });
+  if (!profile) return;
+  const local = await currentSnapshot();
+  const action = planSettings({
+    remote,
+    baseline: profile.settingsHash,
+    baselineAt: profile.settingsUpdatedAt,
+    localHash: snapshotHash(local),
+    onboardingDone: profile.onboardingDone,
+  });
+  if (action === 'apply' && remote) {
+    await applyRemote(remote);
+  } else if (action === 'push') {
+    const updatedAt = new Date().toISOString();
+    await apiRequest<{ saved: boolean }>('/v1/sync/profile', { method: 'PUT', token, body: { updatedAt, payload: local } });
+    await markPushed(local, updatedAt);
+  }
 }
 
 async function flushOutbox(token: string): Promise<void> {
@@ -223,5 +261,6 @@ export function resetSyncForTests(): void {
   timer = undefined;
   failures = 0;
   running = undefined;
+  pullRequested = false;
   snapshot = { status: apiUrlConfigured() ? 'idle' : 'off', features: null };
 }

@@ -12,6 +12,7 @@ from app.db import MashiaCopy, make_engine, make_session_factory
 from app.sync import apply_events
 
 NOW = datetime(2026, 12, 2, 12, 0, 0)
+USER = "compte-test"
 
 
 def _session(tmp_path: Path):  # noqa: ANN202
@@ -47,8 +48,8 @@ def _sale(row_id: str, quantity: int, updated: str) -> dict:
 def test_newest_version_wins_over_older(tmp_path: Path) -> None:
     row_id = str(uuid.uuid4())
     with _session(tmp_path) as session:
-        newer = apply_events(session, [_event("sale", _sale(row_id, 10, "2026-12-02T12:00:00.000Z"))], NOW)
-        older = apply_events(session, [_event("sale", _sale(row_id, 1, "2026-12-02T09:00:00.000Z"))], NOW)
+        newer = apply_events(session, [_event("sale", _sale(row_id, 10, "2026-12-02T12:00:00.000Z"))], NOW, USER)
+        older = apply_events(session, [_event("sale", _sale(row_id, 1, "2026-12-02T09:00:00.000Z"))], NOW, USER)
         session.commit()
         copy = session.get(MashiaCopy, row_id)
         assert len(newer.accepted) == 1 and len(older.accepted) == 1
@@ -62,8 +63,8 @@ def test_deletion_keeps_row_with_deleted_at(tmp_path: Path) -> None:
     base = _sale(row_id, 2, "2026-12-02T10:00:00.000Z")
     deleted = {**base, "deletedAt": "2026-12-02T11:00:00.000Z", "updatedAt": "2026-12-02T11:00:00.000Z"}
     with _session(tmp_path) as session:
-        apply_events(session, [_event("sale", base)], NOW)
-        apply_events(session, [_event("sale", deleted, operation="delete")], NOW)
+        apply_events(session, [_event("sale", base)], NOW, USER)
+        apply_events(session, [_event("sale", deleted, operation="delete")], NOW, USER)
         session.commit()
         copy = session.get(MashiaCopy, row_id)
         assert copy is not None
@@ -87,6 +88,7 @@ def test_invalid_rows_are_refused_without_blocking_the_batch(tmp_path: Path) -> 
                 _event("sale", _sale(good_id, 1, "2026-12-02T10:00:00.000Z")),
             ],
             NOW,
+            USER,
         )
         session.commit()
         reasons = sorted(item["reason"] for item in result.rejected)

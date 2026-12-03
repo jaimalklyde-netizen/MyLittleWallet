@@ -7,6 +7,13 @@ import { motifKey } from './normalize';
 // Écritures locales. Chaque écriture ajoute un événement à la file d'envoi, dans la même transaction Dexie :
 // rien n'est perdu si l'appareil se coupe, et rien n'est envoyé deux fois (identifiant d'événement).
 
+/** Position d'une opération : latitude, longitude et précision en mètres (voir lib/geo.ts). */
+export interface TransactionLocation {
+  lat: number;
+  lon: number;
+  accuracy: number;
+}
+
 export interface NewTransaction {
   type: TxType;
   amount: number;
@@ -16,6 +23,7 @@ export interface NewTransaction {
   paymentMode?: string;
   note?: string;
   space?: Space;
+  location?: TransactionLocation;
 }
 
 function nowTime(): string {
@@ -43,6 +51,7 @@ export async function createTransaction(input: NewTransaction): Promise<string> 
     paymentMode: input.paymentMode,
     note: input.note?.trim() || undefined,
     space: input.space ?? 'personnel',
+    ...(input.location ? { lat: input.location.lat, lon: input.location.lon, geoAccuracy: input.location.accuracy } : {}),
     createdAt: now,
     updatedAt: now,
     syncStatus: 'pending',
@@ -85,6 +94,20 @@ export async function softDeleteTransaction(id: string): Promise<void> {
 export async function restoreTransaction(id: string): Promise<void> {
   await db.transaction('rw', db.transactions, db.outbox, async () => {
     await db.transactions.update(id, { deletedAt: undefined, updatedAt: new Date().toISOString() });
+    await queueTransaction(id, 'update');
+  });
+  void requestSync();
+}
+
+// Position d'une opération déjà enregistrée. Passe par la file d'envoi, comme toute modification.
+export async function setTransactionLocation(id: string, location: TransactionLocation): Promise<void> {
+  await db.transaction('rw', db.transactions, db.outbox, async () => {
+    await db.transactions.update(id, {
+      lat: location.lat,
+      lon: location.lon,
+      geoAccuracy: location.accuracy,
+      updatedAt: new Date().toISOString(),
+    });
     await queueTransaction(id, 'update');
   });
   void requestSync();

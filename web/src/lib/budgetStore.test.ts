@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db';
 import { currentMonth, localDate } from '../format';
 import { checkBudgetAlerts } from './budgetStore';
-import { createTransaction } from './transactions';
+import { createTransaction, restoreTransaction, softDeleteTransaction } from './transactions';
 
 beforeEach(async () => {
   await db.transactions.clear();
   await db.budgets.clear();
   await db.budgetAlerts.clear();
+  await db.alertStates.clear();
   await db.outbox.clear();
   await db.profile.clear();
   await db.profile.put({
@@ -58,6 +59,25 @@ describe('alertes de dépenses sur les entrées', () => {
     await createTransaction({ type: 'entree', amount: 100000, motif: 'salaire', date: localDate() });
     await createTransaction({ type: 'depense', amount: 99000, motif: 'riz', categoryId: 'cat-nourriture', date: localDate() });
     expect(await checkBudgetAlerts(currentMonth())).toHaveLength(0);
+  });
+
+  it('redéclenche après une baisse sous le seuil : une alerte et un email de plus, identifiés à part', async () => {
+    await createTransaction({ type: 'entree', amount: 100000, motif: 'salaire', date: localDate() });
+    await createTransaction({ type: 'depense', amount: 90000, motif: 'riz', categoryId: 'cat-nourriture', date: localDate() });
+    const riz = await db.transactions.filter((t) => t.motif === 'riz').first();
+    const id = riz?.id ?? '';
+    expect(id).not.toBe('');
+
+    expect(await checkBudgetAlerts(currentMonth())).toHaveLength(1);
+    await softDeleteTransaction(id);
+    expect(await checkBudgetAlerts(currentMonth())).toHaveLength(0);
+    await restoreTransaction(id);
+    expect(await checkBudgetAlerts(currentMonth())).toHaveLength(1);
+
+    const emails = await emailEvents();
+    expect(emails).toHaveLength(2);
+    const jobIds = emails.map((event) => (event.payload as { jobId: string }).jobId);
+    expect(new Set(jobIds).size).toBe(2);
   });
 
   it('crée l’alerte mais n’envoie pas d’email sans adresse valide', async () => {

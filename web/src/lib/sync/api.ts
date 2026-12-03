@@ -21,7 +21,8 @@ export class ApiError extends Error {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
+  /** Jeton de session (Authorization: Bearer). */
   token?: string;
   body?: unknown;
   timeoutMs?: number;
@@ -33,7 +34,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
   try {
     const headers: Record<string, string> = {};
-    if (options.token) headers['X-Device-Token'] = options.token;
+    if (options.token) headers.Authorization = `Bearer ${options.token}`;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetch(baseUrl + path, {
       method: options.method ?? 'GET',

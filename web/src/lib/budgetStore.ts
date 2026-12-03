@@ -28,37 +28,39 @@ export async function setBudget(categoryId: string | undefined, amount: number):
   void requestSync();
 }
 
-// Vérifie les seuils du mois et enregistre les alertes nouvelles. Renvoie seulement celles créées ici.
-// Une alerte par budget, par mois et par seuil : l'identifiant est déterministe et la transaction évite les doublons.
-// Chaque nouvelle alerte met aussi un email en file (même identifiant : le serveur ne l'envoie qu'une fois).
+// Vérifie les seuils du mois. Une alerte par franchissement à la hausse : une baisse réarme le seuil.
+// L'état de chaque seuil et les alertes créées s'écrivent dans la même transaction : pas de doublon, même si deux vérifications se croisent.
+// Chaque nouvelle alerte met aussi un email en file, identifié par l'alerte (le serveur ne l'envoie qu'une fois).
+// Renvoie seulement les alertes déclenchées ici.
 export async function checkBudgetAlerts(month = currentMonth()): Promise<BudgetAlert[]> {
   const due = await db.transaction(
     'rw',
-    [db.transactions, db.budgets, db.budgetAlerts, db.categories, db.profile, db.outbox],
+    [db.transactions, db.budgets, db.budgetAlerts, db.alertStates, db.categories, db.profile, db.outbox],
     async () => {
       const transactions = await db.transactions.toArray();
       const rows = await db.budgets.toArray();
       const categories = await db.categories.toArray();
       const profile = await db.profile.get('me');
-      const existing = await db.budgetAlerts.where('month').equals(month).primaryKeys();
-      const existingIds = new Set(existing as string[]);
+      const previous = new Map((await db.alertStates.toArray()).map((state) => [state.key, state.above]));
       const triggeredAt = new Date().toISOString();
-      const found = dueAlerts({
+      const budgets = dueAlerts({
         transactions,
         budgets: effectiveBudgets(rows, profile?.monthlyBudget),
         categories,
         month,
-        existingIds,
+        previous,
         triggeredAt,
       });
       const income = incomeAlertDue({
         transactions,
         month,
         percent: profile?.alertPercent,
-        existingIds,
+        previous,
         triggeredAt,
       });
-      if (income) found.push(income);
+      const found = [...budgets.alerts, ...income.alerts];
+      const states = [...budgets.states, ...income.states];
+      if (states.length > 0) await db.alertStates.bulkPut(states);
       if (found.length > 0) await db.budgetAlerts.bulkAdd(found);
       const address = profile?.email?.trim() ?? '';
       if (isValidEmail(address)) {

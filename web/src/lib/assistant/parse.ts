@@ -16,6 +16,7 @@ const OPEN_VERBS = new Set(['ouvre', 'ouvrir', 'va', 'aller', 'affiche', 'affich
 const SCREENS = new Map<string, { route: string; label: string }>([
   ['accueil', { route: '/', label: 'Accueil' }],
   ['historique', { route: '/historique', label: 'Historique' }],
+  ['analyse', { route: '/analyse', label: 'Analyse' }],
   ['mashia', { route: '/mashia', label: 'Mashia' }],
   ['reglages', { route: '/reglages', label: 'Réglages' }],
   ['categories', { route: '/categories', label: 'Catégories' }],

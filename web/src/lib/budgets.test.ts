@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatGNF } from '../format';
 import { CATEGORIES, tx } from '../test/fixtures';
-import { alertId, alertMessage, dueAlerts, effectiveBudgets, GLOBAL_BUDGET_ID, incomeAlertDue, monthSpend } from './budgets';
+import { alertId, alertMessage, crossingId, dueAlerts, effectiveBudgets, GLOBAL_BUDGET_ID, incomeAlertDue, monthSpend } from './budgets';
 
 const MONTH = '2026-11';
 
@@ -45,37 +45,75 @@ describe('dueAlerts', () => {
   // Budgets par catégorie : le budget mensuel global n'alerte plus (voir incomeAlertDue).
   const budgets = [{ id: 'cat:cat-nourriture', categoryId: 'cat-nourriture', amount: 100_000 }];
   const at = (spent: number) => [tx({ type: 'depense', amount: spent, motif: 'achat', date: '2026-11-10', categoryId: 'cat-nourriture' })];
-  const base = { budgets, categories: CATEGORIES, month: MONTH, triggeredAt: '2026-11-10T10:00:00.000Z' };
+  const base = { budgets, categories: CATEGORIES, month: MONTH, triggeredAt: '2026-11-10T10:00:00.000Z', previous: new Map<string, boolean>() };
   const idCat = 'cat:cat-nourriture';
+  const key80 = alertId(idCat, MONTH, 80);
+  const key100 = alertId(idCat, MONTH, 100);
 
   it('ne déclenche rien sous 80 %', () => {
-    expect(dueAlerts({ ...base, transactions: at(79_999), existingIds: new Set() })).toEqual([]);
+    const outcome = dueAlerts({ ...base, transactions: at(79_999) });
+    expect(outcome.alerts).toEqual([]);
+    expect(outcome.states).toEqual(
+      expect.arrayContaining([
+        { key: key80, above: false },
+        { key: key100, above: false },
+      ]),
+    );
   });
 
   it('déclenche le seuil de 80 % exactement à 80 %', () => {
-    const due = dueAlerts({ ...base, transactions: at(80_000), existingIds: new Set() });
-    expect(due.map((a) => a.threshold)).toEqual([80]);
-    expect(due[0].id).toBe(alertId(idCat, MONTH, 80));
+    const { alerts } = dueAlerts({ ...base, transactions: at(80_000) });
+    expect(alerts.map((a) => a.threshold)).toEqual([80]);
+    expect(alerts[0].id).toBe(crossingId(key80, base.triggeredAt));
   });
 
   it('déclenche 80 % et 100 % au dépassement', () => {
-    const due = dueAlerts({ ...base, transactions: at(120_000), existingIds: new Set() });
-    expect(due.map((a) => a.threshold)).toEqual([80, 100]);
+    const { alerts } = dueAlerts({ ...base, transactions: at(120_000) });
+    expect(alerts.map((a) => a.threshold)).toEqual([80, 100]);
   });
 
-  it("ne recrée jamais une alerte déjà enregistrée, même si la dépense change ensuite", () => {
-    const existing = new Set([alertId(idCat, MONTH, 80)]);
-    expect(dueAlerts({ ...base, transactions: at(85_000), existingIds: existing }).map((a) => a.threshold)).toEqual([]);
-    expect(dueAlerts({ ...base, transactions: at(120_000), existingIds: existing }).map((a) => a.threshold)).toEqual([100]);
+  it('ne redéclenche pas tant que le seuil reste dépassé', () => {
+    const previous = new Map([[key80, true]]);
+    const { alerts, states } = dueAlerts({ ...base, previous, transactions: at(85_000) });
+    expect(alerts.map((a) => a.threshold)).toEqual([]);
+    expect(states).toEqual(expect.arrayContaining([{ key: key80, above: true }]));
+  });
+
+  it('redéclenche après une baisse sous le seuil, puis une nouvelle remontée', () => {
+    // Vérification 1 : 85 % → alerte à 80 %.
+    const first = dueAlerts({ ...base, transactions: at(85_000) });
+    expect(first.alerts.map((a) => a.threshold)).toEqual([80]);
+
+    // Vérification 2 : une dépense supprimée ramène à 70 % : le seuil est réarmé, sans alerte.
+    const dip = dueAlerts({
+      ...base,
+      previous: new Map(first.states.map((s) => [s.key, s.above])),
+      transactions: at(70_000),
+      triggeredAt: '2026-11-11T10:00:00.000Z',
+    });
+    expect(dip.alerts).toEqual([]);
+    const afterDip = new Map(dip.states.map((s) => [s.key, s.above]));
+    expect(afterDip.get(key80)).toBe(false);
+
+    // Vérification 3 : de nouveau 85 % : nouvelle alerte, avec un identifiant distinct de la première.
+    const again = dueAlerts({
+      ...base,
+      previous: afterDip,
+      transactions: at(85_000),
+      triggeredAt: '2026-11-12T10:00:00.000Z',
+    });
+    expect(again.alerts.map((a) => a.threshold)).toEqual([80]);
+    expect(again.alerts[0].id).not.toBe(first.alerts[0].id);
   });
 
   it('ignore les budgets sans montant', () => {
-    expect(dueAlerts({ ...base, budgets: [{ id: idCat, categoryId: 'cat-nourriture', amount: 0 }], transactions: at(50_000), existingIds: new Set() })).toEqual([]);
+    const zero = [{ id: idCat, categoryId: 'cat-nourriture', amount: 0 }];
+    expect(dueAlerts({ ...base, budgets: zero, transactions: at(50_000) }).alerts).toEqual([]);
   });
 
   it('ne déclenche plus rien sur le budget mensuel global', () => {
     const globalOnly = [{ id: GLOBAL_BUDGET_ID, amount: 100_000 }];
-    expect(dueAlerts({ ...base, budgets: globalOnly, transactions: at(120_000), existingIds: new Set() })).toEqual([]);
+    expect(dueAlerts({ ...base, budgets: globalOnly, transactions: at(120_000) }).alerts).toEqual([]);
   });
 
   it('calcule un budget par catégorie séparément', () => {
@@ -83,26 +121,22 @@ describe('dueAlerts', () => {
       tx({ type: 'depense', amount: 9_000, motif: 'riz', date: '2026-11-10', categoryId: 'cat-nourriture' }),
       tx({ type: 'depense', amount: 50_000, motif: 'essence', date: '2026-11-10', categoryId: 'cat-essence' }),
     ];
-    const due = dueAlerts({
-      ...base,
-      budgets: [{ id: idCat, categoryId: 'cat-nourriture', amount: 10_000 }],
-      transactions,
-      existingIds: new Set(),
-    });
-    expect(due.map((a) => [a.threshold, a.label])).toEqual([[80, 'Budget Nourriture']]);
+    const { alerts } = dueAlerts({ ...base, budgets: [{ id: idCat, categoryId: 'cat-nourriture', amount: 10_000 }], transactions });
+    expect(alerts.map((a) => [a.threshold, a.label])).toEqual([[80, 'Budget Nourriture']]);
   });
 });
 
 describe('incomeAlertDue', () => {
-  const base = { month: MONTH, triggeredAt: '2026-11-10T10:00:00.000Z', existingIds: new Set<string>() };
+  const base = { month: MONTH, triggeredAt: '2026-11-10T10:00:00.000Z', previous: new Map<string, boolean>() };
   const money = (type: 'entree' | 'depense', amount: number, date = '2026-11-03') => tx({ type, amount, motif: 'x', date });
 
   it('ne fait rien sans pourcentage choisi', () => {
-    expect(incomeAlertDue({ ...base, percent: undefined, transactions: [money('entree', 100_000), money('depense', 90_000)] })).toBeNull();
+    const transactions = [money('entree', 100_000), money('depense', 90_000)];
+    expect(incomeAlertDue({ ...base, percent: undefined, transactions })).toEqual({ alerts: [], states: [] });
   });
 
-  it("ne fait rien sans entrée du mois", () => {
-    expect(incomeAlertDue({ ...base, percent: 80, transactions: [money('depense', 90_000)] })).toBeNull();
+  it('ne fait rien sans entrée du mois', () => {
+    expect(incomeAlertDue({ ...base, percent: 80, transactions: [money('depense', 90_000)] })).toEqual({ alerts: [], states: [] });
   });
 
   it('déclenche à 80 % des entrées, en additionnant plusieurs entrées et plusieurs dépenses', () => {
@@ -112,22 +146,21 @@ describe('incomeAlertDue', () => {
       money('depense', 200_000, '2026-11-02'),
       money('depense', 200_000, '2026-11-20'),
     ];
-    const alert = incomeAlertDue({ ...base, percent: 80, transactions });
-    expect(alert).not.toBeNull();
-    expect(alert?.spent).toBe(400_000);
-    expect(alert?.budget).toBe(500_000);
-    expect(alert?.id).toBe(alertId('income', MONTH, 80));
+    const { alerts } = incomeAlertDue({ ...base, percent: 80, transactions });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ spent: 400_000, budget: 500_000, basis: 'income' });
+    expect(alerts[0].id).toBe(crossingId(alertId('income', MONTH, 80), base.triggeredAt));
   });
 
   it('reste silencieux sous le pourcentage', () => {
     const transactions = [money('entree', 500_000), money('depense', 399_999)];
-    expect(incomeAlertDue({ ...base, percent: 80, transactions })).toBeNull();
+    expect(incomeAlertDue({ ...base, percent: 80, transactions }).alerts).toEqual([]);
   });
 
-  it('ne recrée pas une alerte déjà enregistrée', () => {
+  it('ne redéclenche pas tant que le seuil reste dépassé', () => {
     const transactions = [money('entree', 100_000), money('depense', 90_000)];
-    const existingIds = new Set([alertId('income', MONTH, 80)]);
-    expect(incomeAlertDue({ ...base, existingIds, percent: 80, transactions })).toBeNull();
+    const previous = new Map([[alertId('income', MONTH, 80), true]]);
+    expect(incomeAlertDue({ ...base, previous, percent: 80, transactions }).alerts).toEqual([]);
   });
 
   it('ignore les entrées et dépenses hors du mois ou supprimées', () => {
@@ -136,7 +169,7 @@ describe('incomeAlertDue', () => {
       money('depense', 90_000, '2026-10-30'),
       { ...money('depense', 90_000), deletedAt: '2026-11-04T00:00:00.000Z' },
     ];
-    expect(incomeAlertDue({ ...base, percent: 80, transactions })).toBeNull();
+    expect(incomeAlertDue({ ...base, percent: 80, transactions }).alerts).toEqual([]);
   });
 });
 

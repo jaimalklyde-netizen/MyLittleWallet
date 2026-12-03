@@ -76,3 +76,42 @@ def validate_recommendations(obj: Any) -> list[dict[str, Any]]:
     if not kept:
         raise ValueError("vide")
     return kept
+
+
+# Nombres écrits : « 1 234 567 », « 1234567 », « 12 % ». Un espace ne relie que trois chiffres (séparateur de milliers).
+_NUMBER_RE = re.compile(r"\d+(?:[   ]\d{3})*")
+_PET_NAME_RE = re.compile(r"ch[ée]ri|ma belle|mon c(?:œ|oe)ur|mon amour|ma puce|b[ée]b[ée]", re.IGNORECASE)
+NARRATION_MAX_SUMMARY = 700
+NARRATION_MAX_HIGHLIGHTS = 3
+
+
+def numbers_in(text: str) -> set[int]:
+    """Valeurs entières citées dans un texte, séparateurs de milliers compris."""
+    return {int(re.sub(r"\D", "", match.group(0))) for match in _NUMBER_RE.finditer(text)}
+
+
+def validate_narration(obj: Any, allowed: frozenset[int]) -> dict[str, Any]:
+    """Résumé et points rédigés par l'IA. Garde numérique : chaque nombre cité doit figurer dans les faits calculés.
+
+    Un seul nombre inventé ou un ton affectif et la réponse entière est écartée (le texte calculé reste affiché).
+    """
+    if not isinstance(obj, dict):
+        raise ValueError("format")
+    summary = _clean_text(obj.get("summary"), NARRATION_MAX_SUMMARY)
+    if summary is None:
+        raise ValueError("summary")
+    raw_points = obj.get("highlights") or []
+    if not isinstance(raw_points, list) or len(raw_points) > NARRATION_MAX_HIGHLIGHTS:
+        raise ValueError("highlights")
+    highlights: list[str] = []
+    for item in raw_points:
+        text = _clean_text(item, 300)
+        if text is None:
+            raise ValueError("highlight")
+        highlights.append(text)
+    for text in [summary, *highlights]:
+        if _PET_NAME_RE.search(text):
+            raise ValueError("ton")
+        if not numbers_in(text) <= allowed:
+            raise ValueError("chiffre")
+    return {"summary": summary, "highlights": highlights}

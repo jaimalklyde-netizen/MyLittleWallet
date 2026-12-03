@@ -13,11 +13,11 @@ import {
   topMotifs,
   WEEKDAY_LABELS,
 } from '../lib/analysis';
-import { analyseOnline, type AiOutcome, type Recommendation } from '../lib/ai';
-import { effectiveBudgets, GLOBAL_BUDGET_ID, monthSpend } from '../lib/budgets';
+import { effectiveBudgets } from '../lib/budgets';
 import { previousMonth, recommendations } from '../lib/optimize';
 import { activeTransactions, inMonth, sumByType } from '../lib/stats';
 import { BarChart, LineChart, ValueTable } from '../ui/Charts';
+import { Icon } from '../ui/Icon';
 
 function daysIn(month: string): number {
   const [year, value] = month.split('-').map(Number);
@@ -26,33 +26,6 @@ function daysIn(month: string): number {
 
 function money(value: number | null): string {
   return value === null ? '—' : formatGNF(value);
-}
-
-// Résultat de l'analyse IA. Chaque issue a son message ; l'écran local reste utilisable dans tous les cas.
-function AiResult({ outcome }: { outcome: AiOutcome<Recommendation[]> }) {
-  if (outcome.status === 'non_configure') {
-    return <p className="muted">Analyse IA non configurée : ce serveur n’est pas relié à cet appareil.</p>;
-  }
-  if (outcome.status === 'indisponible') {
-    return <p className="muted">Analyse IA indisponible pour l’instant. Les conseils ci-dessus restent valables.</p>;
-  }
-  if (outcome.status === 'hors_ligne') {
-    return <p className="muted">Pas de connexion : l’analyse en ligne n’est pas joignable.</p>;
-  }
-  if (outcome.value.length === 0) {
-    return <p className="muted">Aucun conseil supplémentaire pour ce mois.</p>;
-  }
-  return (
-    <>
-      {outcome.value.map((r, i) => (
-        <article className="reco" key={`${i}-${r.fact}`}>
-          <p>{r.fact}</p>
-          <p className="num reco-saving">Économie estimée : {formatGNF(r.saving)}</p>
-          <p className="reco-action">{r.action}</p>
-        </article>
-      ))}
-    </>
-  );
 }
 
 export function Analyse() {
@@ -64,8 +37,6 @@ export function Analyse() {
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
-  const [ai, setAi] = useState<AiOutcome<Recommendation[]> | null>(null);
-  const [asking, setAsking] = useState(false);
 
   const ranked = topMotifs(expensesInRange(all, range, today), 10);
   const monthly = inMonth(activeTransactions(all), month);
@@ -80,30 +51,6 @@ export function Analyse() {
   });
 
   const weekday = spendingByWeekday(all, month);
-
-  // Analyse IA : seuls des totaux agrégés partent vers le serveur, jamais le détail des mouvements.
-  const expenseCategories = categories.filter((c) => c.active && c.kind === 'depense');
-  const aiPayload = {
-    month,
-    incomes,
-    expenses,
-    categories: expenseCategories
-      .map((c) => ({ name: c.name, amount: monthSpend(all, month, c.id), previousAmount: monthSpend(all, previous, c.id) }))
-      .filter((c) => c.amount > 0 || c.previousAmount > 0)
-      .slice(0, 30),
-    budgets: effectiveBudgets(budgetRows, profile?.monthlyBudget)
-      .map((b) => ({
-        name: b.id === GLOBAL_BUDGET_ID ? 'Budget mensuel' : (categories.find((c) => c.id === b.categoryId)?.name ?? 'Budget'),
-        amount: b.amount,
-      }))
-      .slice(0, 30),
-  };
-
-  async function askAnalysis() {
-    setAsking(true);
-    setAi(await analyseOnline(aiPayload));
-    setAsking(false);
-  }
 
   // Solde cumulé : mois courant jusqu'à aujourd'hui, mois précédent en entier.
   const span = Math.max(daysIn(month), daysIn(previous));
@@ -173,17 +120,11 @@ export function Analyse() {
         )}
       </section>
 
-      <section className="card" aria-labelledby="ai-title">
-        <h2 id="ai-title" className="section-title">
-          Analyse IA
-        </h2>
-        <p className="muted small">
-          Calculée à partir de vos totaux du mois, sans le détail de vos mouvements. Demandée seulement sur votre action.
-        </p>
-        <button type="button" className="btn-secondary" disabled={asking} onClick={() => void askAnalysis()}>
-          {asking ? 'Analyse en cours…' : 'Demander une analyse'}
-        </button>
-        {ai && <AiResult outcome={ai} />}
+      <section className="card list" aria-label="Analyse du mois">
+        <Link to="/analyse-ia" className="row row-button">
+          <span className="row-label">Analyse du mois : prévisions et conseils chiffrés</span>
+          <Icon name="chevron" size={18} />
+        </Link>
       </section>
 
       <section className="card" aria-labelledby="epargne-title">

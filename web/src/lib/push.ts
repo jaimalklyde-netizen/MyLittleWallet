@@ -3,7 +3,7 @@
 import { db } from '../db';
 import { notificationsSupported, requestNotificationPermission } from './notify';
 import { apiRequest, apiUrlConfigured } from './sync/api';
-import { ensureDeviceToken } from './sync/device';
+import { sessionToken } from './auth';
 
 const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) ?? '';
 
@@ -40,7 +40,8 @@ export async function enablePush(): Promise<PushResult> {
       (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationKey(VAPID_PUBLIC_KEY) }));
     const json = subscription.toJSON();
     if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return 'error';
-    const token = await ensureDeviceToken();
+    const token = await sessionToken();
+    if (!token) return 'error';
     await apiRequest('/v1/push/subscribe', {
       method: 'POST',
       token,
@@ -56,9 +57,9 @@ export async function enablePush(): Promise<PushResult> {
 // Envoie une alerte au serveur, qui la transmet aux abonnements de l'appareil. Silencieux en cas d'échec.
 export async function sendAlertPush(title: string, body: string, tag: string): Promise<void> {
   const profile = await db.profile.get('me');
-  if (!profile?.pushEnabled || !profile.deviceToken || !pushConfigured()) return;
+  if (!profile?.pushEnabled || !profile.sessionToken || !pushConfigured()) return;
   try {
-    await apiRequest('/v1/push/alert', { method: 'POST', token: profile.deviceToken, body: { title, body, tag } });
+    await apiRequest('/v1/push/alert', { method: 'POST', token: profile.sessionToken, body: { title, body, tag } });
   } catch {
     // Hors ligne ou serveur endormi : l'alerte reste sur l'accueil et par email.
   }
