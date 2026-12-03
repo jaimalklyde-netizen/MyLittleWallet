@@ -1,0 +1,259 @@
+import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { Link } from 'react-router';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db } from '../db';
+import { setBudget } from '../lib/budgetStore';
+import { GLOBAL_BUDGET_ID } from '../lib/budgets';
+import { isValidEmail } from '../lib/email';
+import { notificationPermission, requestNotificationPermission } from '../lib/notify';
+import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
+import { Icon } from '../ui/Icon';
+import { isStoragePersistent } from '../persist';
+import { readThemePref, THEME_OPTIONS, writeThemePref, type ThemePref } from '../theme';
+
+export function Settings() {
+  const [theme, setTheme] = useState<ThemePref>(readThemePref);
+  const [persistent, setPersistent] = useState<boolean | null>(null);
+  const [permission, setPermission] = useState(notificationPermission);
+  const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
+  const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
+  const categories = useLiveQuery(() => db.categories.toArray(), [], []);
+  const sync = useSyncExternalStore(subscribeSync, getSyncSnapshot);
+
+  useEffect(() => {
+    void isStoragePersistent().then(setPersistent);
+  }, []);
+
+  function choose(pref: ThemePref) {
+    setTheme(pref);
+    writeThemePref(pref);
+  }
+
+  function setAssistantFlag(field: 'assistantSpeak' | 'assistantAutoSave', value: boolean) {
+    const changes = field === 'assistantSpeak' ? { assistantSpeak: value } : { assistantAutoSave: value };
+    void db.profile.update('me', changes);
+  }
+
+  async function askNotifications() {
+    setPermission(await requestNotificationPermission());
+  }
+
+  // Budget global : ligne « global » ou, à défaut, montant saisi à l'onboarding.
+  const globalAmount = budgetRows.find((b) => b.id === GLOBAL_BUDGET_ID)?.amount ?? profile?.monthlyBudget ?? 0;
+  const expenseCategories = categories.filter((c) => c.active && c.kind === 'depense');
+
+  return (
+    <>
+      <h1 className="title">Réglages</h1>
+
+      <section className="card" aria-labelledby="theme-title">
+        <h2 id="theme-title" className="section-title">
+          Thème
+        </h2>
+        <div className="segmented" role="group" aria-label="Thème">
+          {THEME_OPTIONS.map((opt) => (
+            <button key={opt.value} type="button" aria-pressed={theme === opt.value} onClick={() => choose(opt.value)}>
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="budgets-title">
+        <h2 id="budgets-title" className="section-title">
+          Budgets
+        </h2>
+        <p className="muted">Montants en GNF, par mois. Laisser vide : pas de budget. Enregistré à la sortie du champ.</p>
+        <div className="form">
+          <BudgetField key={`global:${globalAmount}`} label="Budget mensuel global" value={globalAmount} onSave={(v) => void setBudget(undefined, v)} />
+          {expenseCategories.map((c) => {
+            const amount = budgetRows.find((b) => b.categoryId === c.id)?.amount ?? 0;
+            return (
+              <BudgetField
+                key={`${c.id}:${amount}`}
+                label={`Budget ${c.name}`}
+                value={amount}
+                onSave={(v) => void setBudget(c.id, v)}
+              />
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="card" aria-labelledby="notif-title">
+        <h2 id="notif-title" className="section-title">
+          Notifications
+        </h2>
+        <p className="muted">
+          {permission === 'unsupported'
+            ? 'Ce navigateur ne permet pas les notifications. Les alertes restent affichées sur l’accueil.'
+            : permission === 'granted'
+              ? 'Notifications système activées pour les alertes de budget.'
+              : permission === 'denied'
+                ? 'Notifications refusées dans le navigateur. Les alertes restent affichées sur l’accueil.'
+                : 'Les alertes restent affichées sur l’accueil. Une notification système peut aussi être envoyée. Sur iPhone, installez d’abord l’application sur l’écran d’accueil.'}
+        </p>
+        {permission === 'default' && (
+          <button type="button" className="btn-secondary" onClick={() => void askNotifications()}>
+            Autoriser les notifications
+          </button>
+        )}
+      </section>
+
+      <section className="card" aria-labelledby="assistant-title">
+        <h2 id="assistant-title" className="section-title">
+          Assistant
+        </h2>
+        <div className="field">
+          <span>Lire les réponses à voix haute</span>
+          <div className="segmented segmented-two" role="group" aria-label="Lire les réponses à voix haute">
+            <button type="button" aria-pressed={profile?.assistantSpeak !== true} onClick={() => setAssistantFlag('assistantSpeak', false)}>
+              Non
+            </button>
+            <button type="button" aria-pressed={profile?.assistantSpeak === true} onClick={() => setAssistantFlag('assistantSpeak', true)}>
+              Oui
+            </button>
+          </div>
+        </div>
+        <div className="field">
+          <span>Enregistrer directement les saisies</span>
+          <div className="segmented segmented-two" role="group" aria-label="Enregistrer directement les saisies">
+            <button type="button" aria-pressed={profile?.assistantAutoSave !== true} onClick={() => setAssistantFlag('assistantAutoSave', false)}>
+              Non
+            </button>
+            <button type="button" aria-pressed={profile?.assistantAutoSave === true} onClick={() => setAssistantFlag('assistantAutoSave', true)}>
+              Oui
+            </button>
+          </div>
+        </div>
+        <p className="muted">Par défaut, l'assistant résume la saisie et attend votre validation.</p>
+      </section>
+
+      <section className="card" aria-labelledby="email-title">
+        <h2 id="email-title" className="section-title">
+          Reçus et alertes par email
+        </h2>
+        <EmailField key={profile?.email ?? ''} value={profile?.email ?? ''} />
+        <p className="muted">
+          Adresse de réception des reçus et des alertes de budget. Les emails sont envoyés par le serveur, jamais depuis
+          cet appareil.
+        </p>
+        <p className="muted small" role="status">
+          {serverLine(sync)}
+        </p>
+      </section>
+
+      <section className="card list" aria-label="Gestion des données">
+        <Link to="/categories" className="row row-button">
+          <span className="row-label">Catégories</span>
+          <Icon name="chevron" size={18} />
+        </Link>
+      </section>
+
+      <section className="card" aria-labelledby="storage-title">
+        <h2 id="storage-title" className="section-title">
+          Données sur cet appareil
+        </h2>
+        <p className="muted">
+          {persistent === null
+            ? 'Vérification du stockage…'
+            : persistent
+              ? 'Stockage protégé contre la suppression automatique.'
+              : 'Stockage non protégé : exportez une sauvegarde régulièrement.'}
+        </p>
+      </section>
+    </>
+  );
+}
+
+// Ligne d'état du serveur, sans jargon : ce que l'utilisateur peut attendre.
+function serverLine(sync: SyncSnapshot): string {
+  switch (sync.status) {
+    case 'off':
+      return 'Serveur non configuré sur cet appareil : les données restent sur cet appareil.';
+    case 'offline':
+      return 'Serveur injoignable pour l’instant. Les données restent sur cet appareil.';
+    case 'waking':
+      return 'Service en réveil : la synchronisation reprendra dans un instant.';
+    case 'refused':
+      return 'Cet appareil n’est plus autorisé à synchroniser.';
+    case 'unconfigured':
+      return 'Serveur non configuré pour la synchronisation.';
+    default:
+      break;
+  }
+  if (sync.features && !sync.features.email) return 'Serveur joignable. Envoi d’email non configuré sur le serveur.';
+  return sync.features?.email ? 'Serveur joignable. Envoi d’email disponible.' : 'Serveur joignable.';
+}
+
+// Adresse de réception : enregistrée à la sortie du champ. Vide : adresse retirée. Invalide : rien n'est enregistré.
+function EmailField({ value }: { value: string }) {
+  const [text, setText] = useState(value);
+  const [error, setError] = useState('');
+
+  function commit() {
+    const trimmed = text.trim();
+    if (trimmed === '') {
+      setError('');
+      if (value) void db.profile.update('me', { email: undefined });
+      return;
+    }
+    if (!isValidEmail(trimmed)) {
+      setError('Adresse email invalide.');
+      return;
+    }
+    setError('');
+    if (trimmed !== value) void db.profile.update('me', { email: trimmed });
+  }
+
+  return (
+    <label className="field">
+      <span>Adresse de réception</span>
+      <input
+        type="email"
+        value={text}
+        placeholder="Aucune"
+        maxLength={254}
+        autoComplete="email"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+      />
+      {error && (
+        <span className="receipt-error" role="alert">
+          {error}
+        </span>
+      )}
+    </label>
+  );
+}
+
+// Champ de budget : enregistré à la sortie du champ ou sur Entrée. Vide ou 0 : pas de budget.
+function BudgetField({ label, value, onSave }: { label: string; value: number; onSave: (amount: number) => void }) {
+  const [text, setText] = useState(value > 0 ? String(value) : '');
+
+  function commit() {
+    const amount = Number(text) || 0;
+    if (amount !== value) onSave(amount);
+  }
+
+  function onKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') e.currentTarget.blur();
+  }
+
+  return (
+    <label className="field">
+      <span>{label}</span>
+      <input
+        inputMode="numeric"
+        value={text}
+        placeholder="Aucun"
+        onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
+        onBlur={commit}
+        onKeyDown={onKey}
+      />
+    </label>
+  );
+}

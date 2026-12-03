@@ -1,0 +1,28 @@
+# Dépendances et builds
+node_modules/
+web/dist/
+web/.install-*.log
+
+# Secrets : ne jamais commiter
+.env
+.env.*
+!.env.example
+*.pem
+*service-account*.json
+
+# Copie de référence tierce, non versionnée
+reference/
+
+# Serveur : environnement virtuel, base locale, caches de test
+api/.venv/
+api/data/
+api/.pytest_cache/
+__pycache__/
+
+# Captures et snapshots des vérifications navigateur
+.playwright-mcp/
+
+# Système
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,108 @@
+"""File d'envoi des emails : idempotence, reprises espacées, numérotation des reçus (cahier, sections 11 et 14).
+
+- Un job a un identifiant fourni par le téléphone : le même reçu ou la même alerte n'est jamais créé deux fois.
+- Échec : trois nouvelles tentatives espacées (5 min, 15 min, 60 min), puis statut « failed », sans bloquer l'application.
+- Email non configuré : statut « disabled », aucune tentative.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .config import Settings
+from .db import EmailJob, ReceiptCounter
+from .mail import EmailError, send_brevo
+
+RETRY_DELAYS: tuple[timedelta, ...] = (timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60))
+MAX_ATTEMPTS = 1 + len(RETRY_DELAYS)
+BATCH_SIZE = 50
+
+
+def next_receipt_number(session: Session, day: date) -> str:
+    """REC-AAAAMMJJ-NNNN, séquence par jour. À appeler dans la même transaction que la création du job."""
+    key = day.strftime("%Y%m%d")
+    counter = session.get(ReceiptCounter, key)
+    if counter is None:
+        counter = ReceiptCounter(day=key, seq=0)
+        session.add(counter)
+    counter.seq += 1
+    return f"REC-{key}-{counter.seq:04d}"
+
+
+def enqueue(
+    session: Session,
+    *,
+    job_id: str,
+    kind: str,
+    to_address: str,
+    subject: str,
+    html: str,
+    receipt_number: str | None,
+    now: datetime,
+) -> EmailJob:
+    """Crée le job, ou renvoie celui qui existe déjà (idempotence)."""
+    existing = session.get(EmailJob, job_id)
+    if existing is not None:
+        return existing
+    job = EmailJob(
+        id=job_id,
+        kind=kind,
+        to_address=to_address,
+        subject=subject,
+        html=html,
+        receipt_number=receipt_number,
+        status="queued",
+        attempts=0,
+        next_attempt_at=now,
+        created_at=now,
+    )
+    session.add(job)
+    return job
+
+
+async def attempt_job(session: Session, client: httpx.AsyncClient, settings: Settings, job: EmailJob, now: datetime) -> None:
+    if not settings.email_enabled:
+        job.status = "disabled"
+        job.last_error = "non_configure"
+        job.next_attempt_at = None
+        return
+    try:
+        await send_brevo(
+            client,
+            api_key=settings.brevo_api_key,
+            sender=settings.email_from,
+            to=job.to_address,
+            subject=job.subject,
+            html_content=job.html,
+        )
+    except EmailError as exc:
+        job.attempts += 1
+        job.last_error = exc.code[:64]
+        if job.attempts >= MAX_ATTEMPTS:
+            job.status = "failed"
+            job.next_attempt_at = None
+        else:
+            job.next_attempt_at = now + RETRY_DELAYS[job.attempts - 1]
+        return
+    job.status = "sent"
+    job.attempts += 1
+    job.sent_at = now
+    job.next_attempt_at = None
+    job.last_error = None
+
+
+async def process_due(session: Session, client: httpx.AsyncClient, settings: Settings, now: datetime) -> int:
+    """Traite les jobs dont l'heure de tentative est passée. Renvoie le nombre traité."""
+    jobs = session.scalars(
+        select(EmailJob)
+        .where(EmailJob.status == "queued", EmailJob.next_attempt_at <= now)
+        .order_by(EmailJob.created_at)
+        .limit(BATCH_SIZE)
+    ).all()
+    for job in jobs:
+        await attempt_job(session, client, settings, job, now)
+    return len(jobs)

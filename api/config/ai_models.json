@@ -1,0 +1,89 @@
+{
+  "_commentaire": "Catalogue des modèles. Aucune clé ici : chaque fournisseur lit sa variable d'environnement. Les identifiants et quotas gratuits changent souvent : les vérifier chez chaque fournisseur avant mise en service (voir CONFIG.md). Un fournisseur sans clé est ignoré.",
+  "models": [
+    {
+      "id": "groq-llama-70b",
+      "provider": "groq",
+      "model": "llama-3.3-70b-versatile",
+      "base_url": "https://api.groq.com/openai/v1",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 30,
+      "rpd": 1000,
+      "free": true,
+      "priority": 10,
+      "enabled": true
+    },
+    {
+      "id": "openrouter-llama-70b-free",
+      "provider": "openrouter",
+      "model": "meta-llama/llama-3.3-70b-instruct:free",
+      "base_url": "https://openrouter.ai/api/v1",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 20,
+      "rpd": 50,
+      "free": true,
+      "priority": 20,
+      "enabled": true
+    },
+    {
+      "id": "gemini-flash",
+      "provider": "gemini",
+      "model": "gemini-2.0-flash",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 15,
+      "rpd": 1500,
+      "free": true,
+      "priority": 30,
+      "enabled": true
+    },
+    {
+      "id": "huggingface-llama-70b",
+      "provider": "huggingface",
+      "model": "meta-llama/Llama-3.3-70B-Instruct",
+      "base_url": "https://router.huggingface.co/v1",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 10,
+      "rpd": 300,
+      "free": true,
+      "priority": 40,
+      "enabled": true
+    },
+    {
+      "id": "mistral-small",
+      "provider": "mistral",
+      "model": "mistral-small-latest",
+      "base_url": "https://api.mistral.ai/v1",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 60,
+      "rpd": 1000,
+      "free": true,
+      "priority": 50,
+      "enabled": true
+    },
+    {
+      "id": "openai-mini",
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "base_url": "https://api.openai.com/v1",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 500,
+      "rpd": 10000,
+      "free": false,
+      "priority": 90,
+      "enabled": false
+    },
+    {
+      "id": "anthropic-haiku",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "base_url": "https://api.anthropic.com/v1",
+      "capabilities": ["text", "json", "french"],
+      "rpm": 50,
+      "rpd": 10000,
+      "free": false,
+      "priority": 95,
+      "enabled": false
+    }
+  ]
+}

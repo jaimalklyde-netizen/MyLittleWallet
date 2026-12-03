@@ -1,0 +1,223 @@
+"""Application des événements de la file de synchronisation (cahier, section 14).
+
+- Idempotence : chaque événement porte un UUID ; un événement déjà reçu est accepté sans effet.
+- Transactions : la version la plus récente (updatedAt) gagne, sans écraser une version plus récente.
+- Minimisation : seuls les champs utiles sont gardés ; le HTML des emails est fabriqué ici, jamais reçu.
+- Un événement invalide est refusé, sans bloquer le reste de la file.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .db import BudgetCopy, EmailJob, MashiaCopy, SyncEvent, TransactionCopy
+from .email_jobs import enqueue, next_receipt_number
+from .mail import is_valid_address, render_budget_alert, render_receipt
+
+MAX_EVENTS_PER_BATCH = 100
+DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
+MONTH_PATTERN = r"^\d{4}-\d{2}$"
+MAX_AMOUNT = 10**12
+
+
+class EventEnvelope(BaseModel):
+    id: str = Field(min_length=1, max_length=36)
+    entity: Literal["transaction", "budget", "email", "mashia"]
+    operation: Literal["create", "update", "delete", "upsert", "send"]
+    payload: dict[str, Any]
+    createdAt: str = Field(max_length=40)
+
+
+class TransactionPayload(BaseModel):
+    id: str = Field(min_length=1, max_length=36)
+    type: Literal["depense", "entree", "transfert"]
+    amount: int = Field(ge=0, le=MAX_AMOUNT)
+    motif: str = Field(default="", max_length=200)
+    categoryId: str | None = Field(default=None, max_length=64)
+    date: str = Field(pattern=DATE_PATTERN)
+    time: str = Field(default="00:00", max_length=5)
+    paymentMode: str | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=500)
+    space: Literal["personnel", "mashia"]
+    createdAt: str = Field(max_length=40)
+    updatedAt: str = Field(max_length=40)
+    deletedAt: str | None = Field(default=None, max_length=40)
+
+
+class BudgetPayload(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    categoryId: str | None = Field(default=None, max_length=64)
+    amount: int = Field(ge=0, le=MAX_AMOUNT)
+
+
+class ReceiptData(BaseModel):
+    transactionId: str = Field(min_length=1, max_length=36)
+    date: str = Field(pattern=DATE_PATTERN)
+    time: str = Field(default="00:00", max_length=5)
+    label: str = Field(default="", max_length=200)
+    category: str = Field(default="", max_length=80)
+    paymentMode: str = Field(default="", max_length=40)
+    amount: int = Field(ge=0, le=MAX_AMOUNT)
+
+
+class AlertData(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    threshold: Literal[80, 100]
+    spent: int = Field(ge=0, le=MAX_AMOUNT)
+    budget: int = Field(gt=0, le=MAX_AMOUNT)
+    month: str = Field(pattern=MONTH_PATTERN)
+
+
+class EmailPayload(BaseModel):
+    jobId: str = Field(min_length=1, max_length=120)
+    kind: Literal["receipt", "budget_alert"]
+    to: str = Field(min_length=3, max_length=254)
+    receipt: ReceiptData | None = None
+    alert: AlertData | None = None
+
+
+TRANSACTION_KEYS = tuple(TransactionPayload.model_fields.keys())
+
+
+@dataclass
+class ApplyResult:
+    accepted: list[str] = field(default_factory=list)
+    rejected: list[dict[str, str]] = field(default_factory=list)
+
+
+def _reject(result: ApplyResult, event_id: str, reason: str) -> None:
+    result.rejected.append({"id": event_id, "reason": reason})
+
+
+def _apply_transaction(session: Session, event: EventEnvelope) -> None:
+    data = TransactionPayload.model_validate(event.payload)
+    incoming = data.model_dump()
+    row = session.get(TransactionCopy, data.id)
+    if row is not None and row.updated_at > data.updatedAt:
+        return
+    if row is None:
+        session.add(TransactionCopy(id=data.id, date=data.date, updated_at=data.updatedAt, payload=incoming))
+    else:
+        row.date = data.date
+        row.updated_at = data.updatedAt
+        row.payload = incoming
+
+
+MASHIA_MAX_ROW_CHARS = 4000
+
+
+class MashiaPayload(BaseModel):
+    kind: Literal["product", "sale", "purchase", "charge", "withdrawal"]
+    row: dict[str, Any]
+
+
+def _apply_mashia(session: Session, event: EventEnvelope) -> None:
+    data = MashiaPayload.model_validate(event.payload)
+    row_id = data.row.get("id")
+    updated = data.row.get("updatedAt")
+    if not isinstance(row_id, str) or not 0 < len(row_id) <= 36:
+        raise ValueError("identifiant_invalide")
+    if not isinstance(updated, str) or len(updated) > 40:
+        raise ValueError("date_modification_invalide")
+    if len(json.dumps(data.row, ensure_ascii=False)) > MASHIA_MAX_ROW_CHARS:
+        raise ValueError("ligne_trop_grande")
+    copy = session.get(MashiaCopy, row_id)
+    if copy is not None and copy.updated_at > updated:
+        return  # version plus récente déjà reçue : on ne l'écrase pas
+    if copy is None:
+        session.add(MashiaCopy(id=row_id, kind=data.kind, updated_at=updated, payload=data.row))
+    else:
+        copy.kind = data.kind
+        copy.updated_at = updated
+        copy.payload = data.row
+
+
+def mashia_count(session: Session) -> int:
+    return len(session.scalars(select(MashiaCopy.id)).all())
+
+
+def _apply_budget(session: Session, event: EventEnvelope) -> None:
+    data = BudgetPayload.model_validate(event.payload)
+    row = session.get(BudgetCopy, data.id)
+    if event.operation == "delete":
+        if row is not None:
+            session.delete(row)
+        return
+    if row is None:
+        session.add(BudgetCopy(id=data.id, payload=data.model_dump()))
+    else:
+        row.payload = data.model_dump()
+
+
+def _apply_email(session: Session, event: EventEnvelope, now: datetime) -> None:
+    data = EmailPayload.model_validate(event.payload)
+    if not is_valid_address(data.to):
+        raise ValueError("adresse_invalide")
+    if session.get(EmailJob, data.jobId) is not None:
+        return  # déjà en file : idempotence
+    if data.kind == "receipt":
+        if data.receipt is None:
+            raise ValueError("donnees_manquantes")
+        number = next_receipt_number(session, now.date())
+        r = data.receipt
+        subject, html = render_receipt(
+            number=number,
+            date=r.date,
+            time=r.time,
+            label=r.label,
+            category=r.category,
+            payment_mode=r.paymentMode,
+            amount=r.amount,
+        )
+        enqueue(session, job_id=data.jobId, kind="receipt", to_address=data.to, subject=subject, html=html, receipt_number=number, now=now)
+        return
+    if data.alert is None:
+        raise ValueError("donnees_manquantes")
+    a = data.alert
+    subject, html = render_budget_alert(label=a.label, threshold=a.threshold, spent=a.spent, budget=a.budget, month=a.month)
+    enqueue(session, job_id=data.jobId, kind="budget_alert", to_address=data.to, subject=subject, html=html, receipt_number=None, now=now)
+
+
+def apply_events(session: Session, raw_events: list[dict[str, Any]], now: datetime) -> ApplyResult:
+    result = ApplyResult()
+    if len(raw_events) > MAX_EVENTS_PER_BATCH:
+        raise ValueError("lot_trop_grand")
+    for raw in raw_events:
+        try:
+            event = EventEnvelope.model_validate(raw)
+        except ValidationError:
+            _reject(result, str(raw.get("id", ""))[:36], "format")
+            continue
+        if session.get(SyncEvent, event.id) is not None:
+            result.accepted.append(event.id)  # déjà reçu : idempotent
+            continue
+        try:
+            if event.entity == "transaction":
+                _apply_transaction(session, event)
+            elif event.entity == "budget":
+                _apply_budget(session, event)
+            elif event.entity == "mashia":
+                _apply_mashia(session, event)
+            else:
+                _apply_email(session, event, now)
+        except ValidationError:
+            _reject(result, event.id, "donnees_invalides")
+            continue
+        except ValueError as exc:
+            _reject(result, event.id, (str(exc) or "donnees_invalides")[:40])
+            continue
+        session.add(SyncEvent(id=event.id, entity=event.entity, operation=event.operation, received_at=now))
+        result.accepted.append(event.id)
+    session.flush()
+    return result
+
+
+def transaction_count(session: Session) -> int:
+    return len(session.scalars(select(TransactionCopy.id)).all())
