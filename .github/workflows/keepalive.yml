@@ -1,0 +1,18 @@
+# Maintient l'API Render (plan gratuit) éveillée : un appel toutes les 5 minutes.
+# Le contrôle /v1/health ne touche pas la base de données.
+name: Maintien en éveil de l'API
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Appeler /v1/health
+        run: curl --fail --silent --show-error --max-time 90 https://mylittlewallet-api.onrender.com/v1/health
