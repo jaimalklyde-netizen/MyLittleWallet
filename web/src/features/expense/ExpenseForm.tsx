@@ -210,6 +210,15 @@ export function ExpenseForm({ transaction, onDone }: { transaction?: Transaction
               Hier
             </button>
           </div>
+          <input
+            type="date"
+            className="date-input"
+            aria-label="Choisir une autre date"
+            value={date}
+            onChange={(e) => {
+              if (e.target.value) setDate(e.target.value);
+            }}
+          />
         </div>
       </div>
 

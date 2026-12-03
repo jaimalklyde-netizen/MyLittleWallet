@@ -6,6 +6,7 @@ import { setBudget } from '../lib/budgetStore';
 import { GLOBAL_BUDGET_ID } from '../lib/budgets';
 import { isValidEmail } from '../lib/email';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
+import { enablePush, pushConfigured, pushSupported, type PushResult } from '../lib/push';
 import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
@@ -15,6 +16,8 @@ export function Settings() {
   const [theme, setTheme] = useState<ThemePref>(readThemePref);
   const [persistent, setPersistent] = useState<boolean | null>(null);
   const [permission, setPermission] = useState(notificationPermission);
+  const [pushMessage, setPushMessage] = useState('');
+  const [alertDraft, setAlertDraft] = useState<string | null>(null);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
@@ -36,6 +39,27 @@ export function Settings() {
 
   async function askNotifications() {
     setPermission(await requestNotificationPermission());
+  }
+
+  async function activatePush() {
+    const result: PushResult = await enablePush();
+    setPermission(notificationPermission());
+    const messages: Record<PushResult, string> = {
+      ok: 'Notifications sur ce téléphone activées.',
+      unsupported: 'Ce navigateur ne permet pas les notifications push.',
+      unconfigured: 'Notifications push non configurées pour cette version de l’application.',
+      denied: 'Notifications refusées. Autorisez-les dans les réglages du navigateur.',
+      error: 'Activation impossible pour le moment. Réessayez avec une connexion internet.',
+    };
+    setPushMessage(messages[result]);
+  }
+
+  // Pourcentage des entrées du mois au-delà duquel une alerte est envoyée. Vide : pas d'alerte.
+  function saveAlertPercent(raw: string) {
+    const value = Math.round(Number(raw));
+    const valid = raw.trim() !== '' && value >= 1 && value <= 200;
+    void db.profile.update('me', { alertPercent: valid ? value : undefined });
+    setAlertDraft(null);
   }
 
   // Budget global : ligne « global » ou, à défaut, montant saisi à l'onboarding.
@@ -98,6 +122,35 @@ export function Settings() {
             Autoriser les notifications
           </button>
         )}
+      </section>
+
+      <section className="card" aria-labelledby="alerte-title">
+        <h2 id="alerte-title" className="section-title">
+          Alerte de dépenses
+        </h2>
+        <p className="muted">
+          Une alerte (mail, notification) quand les dépenses du mois atteignent ce pourcentage des entrées du mois.
+        </p>
+        <label className="field">
+          <span>Pourcentage des entrées (%)</span>
+          <input
+            inputMode="numeric"
+            value={alertDraft ?? (profile?.alertPercent !== undefined ? String(profile.alertPercent) : '')}
+            onChange={(e) => setAlertDraft(e.target.value.replace(/\D/g, '').slice(0, 3))}
+            onBlur={(e) => saveAlertPercent(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') saveAlertPercent(e.currentTarget.value);
+            }}
+            placeholder="Aucune alerte"
+          />
+        </label>
+        {pushSupported() && !profile?.pushEnabled && (
+          <button type="button" className="btn-secondary" disabled={!pushConfigured()} onClick={() => void activatePush()}>
+            Activer les alertes sur ce téléphone
+          </button>
+        )}
+        {profile?.pushEnabled && <p className="muted">Notifications sur ce téléphone : activées.</p>}
+        {pushMessage && <p className="muted" role="status">{pushMessage}</p>}
       </section>
 
       <section className="card" aria-labelledby="assistant-title">

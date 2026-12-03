@@ -169,3 +169,12 @@ def test_duplicate_job_id_is_not_queued_twice() -> None:
     assert first.id == second.id
     assert session.query(EmailJob).count() == 1
 
+
+def test_income_alert_sentence_uses_expenses_over_income() -> None:
+    assert budget_alert_sentence("Dépenses du mois", 80, 400000, 500000, "income") == (
+        f"Dépenses atteintes à 80 % des entrées : {format_gnf(400000)} sur {format_gnf(500000)}."
+    )
+    assert budget_alert_sentence("Dépenses du mois", 80, 520000, 500000, "income") == (
+        f"Dépenses supérieures aux entrées du mois : {format_gnf(520000)} sur {format_gnf(500000)}."
+    )
+

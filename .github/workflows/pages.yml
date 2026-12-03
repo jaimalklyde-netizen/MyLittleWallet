@@ -31,6 +31,7 @@ jobs:
         env:
           # Adresse publique du serveur (variable du dépôt, pas un secret). Vide : mode sans serveur.
           VITE_API_URL: ${{ vars.VITE_API_URL }}
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

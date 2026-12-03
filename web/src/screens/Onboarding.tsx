@@ -3,7 +3,7 @@ import { db } from '../db';
 import { writeThemePref, readThemePref, THEME_OPTIONS, type ThemePref } from '../theme';
 import { formatGNF } from '../format';
 
-// Premier lancement, sans compte. Quatre étapes, toutes sautables sauf le thème.
+// Premier lancement, sans compte. Cinq étapes, toutes sautables sauf le thème.
 const TYPICAL_AMOUNTS = [
   { id: 'cat-loyer', label: 'Loyer', hint: 'par mois' },
   { id: 'cat-essence', label: 'Carburant', hint: 'par semaine' },
@@ -25,12 +25,15 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
   const [theme, setTheme] = useState<ThemePref>(readThemePref);
   const [firstName, setFirstName] = useState('');
   const [email, setEmail] = useState('');
+  const [alertPercent, setAlertPercent] = useState('80');
   const [budget, setBudget] = useState('');
   const [typical, setTypical] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
 
   const emailValid = email.trim() === '' || EMAIL_PATTERN.test(email.trim());
-  const last = step === 3;
+  const last = step === 4;
+  const percentValue = Number(alertPercent);
+  const percentValid = alertPercent === '' || (percentValue >= 1 && percentValue <= 200);
 
   function chooseTheme(pref: ThemePref) {
     setTheme(pref);
@@ -52,6 +55,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
         ...current,
         firstName: !skipAll && firstName.trim() ? firstName.trim() : current.firstName,
         email: !skipAll && emailValid && email.trim() ? email.trim() : current.email,
+        alertPercent: !skipAll && percentValid && percentValue > 0 ? Math.round(percentValue) : undefined,
         monthlyBudget: !skipAll && Number(budget) > 0 ? Number(budget) : current.monthlyBudget,
         typicalAmounts: amounts,
         onboardingDone: true,
@@ -63,8 +67,8 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
 
   return (
     <div className="onboarding">
-      <div className="onboarding-progress" aria-label={`Étape ${step + 1} sur 4`}>
-        {[0, 1, 2, 3].map((i) => (
+      <div className="onboarding-progress" aria-label={`Étape ${step + 1} sur 5`}>
+        {[0, 1, 2, 3, 4].map((i) => (
           <span key={i} className={i <= step ? 'dot dot-on' : 'dot'} />
         ))}
       </div>
@@ -111,8 +115,28 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
 
       {step === 2 && (
         <section className="onboarding-step">
+          <h1 className="title">Alerte de dépenses</h1>
+          <p className="muted">
+            Vous recevez une alerte (mail, notification) quand les dépenses du mois atteignent ce pourcentage de vos entrées.
+            Facultatif : sans pourcentage, pas d’alerte.
+          </p>
+          <label className="field">
+            <span>Pourcentage des entrées (%)</span>
+            <input
+              inputMode="numeric"
+              value={alertPercent}
+              onChange={(e) => setAlertPercent(e.target.value.replace(/\D/g, '').slice(0, 3))}
+              placeholder="80"
+            />
+          </label>
+          {!percentValid && <p className="error">Entrez un pourcentage entre 1 et 200.</p>}
+        </section>
+      )}
+
+      {step === 3 && (
+        <section className="onboarding-step">
           <h1 className="title">Budget mensuel</h1>
-          <p className="muted">Une alerte est envoyée à 80 % du budget. Facultatif.</p>
+          <p className="muted">Montant affiché sur l’accueil. Facultatif.</p>
           <label className="field">
             <span>Budget par mois (GNF)</span>
             <input
@@ -126,7 +150,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
         </section>
       )}
 
-      {step === 3 && (
+      {step === 4 && (
         <section className="onboarding-step">
           <h1 className="title">Montants habituels</h1>
           <p className="muted">Ils aident à reconnaître la catégorie de vos dépenses. Facultatif.</p>
@@ -153,7 +177,7 @@ export function Onboarding({ onFinish }: { onFinish?: () => void }) {
           </button>
         )}
         {!last && (
-          <button type="button" className="btn-primary" disabled={!emailValid && step === 1} onClick={() => setStep(step + 1)}>
+          <button type="button" className="btn-primary" disabled={(!emailValid && step === 1) || (!percentValid && step === 2)} onClick={() => setStep(step + 1)}>
             Continuer
           </button>
         )}

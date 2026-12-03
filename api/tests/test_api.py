@@ -38,7 +38,7 @@ def test_health_is_public_and_reports_features_without_values(harness: Harness) 
     body = harness.client.get("/v1/health").json()
     assert body["ok"] is True
     assert body["auth"] is True
-    assert body["features"] == {"email": False, "ai": False, "sheets": False}
+    assert body["features"] == {"email": False, "ai": False, "sheets": False, "push": False}
     assert PEPPER not in str(body)
 
 

@@ -1,7 +1,7 @@
 import { db, type BudgetAlert } from '../db';
 import { currentMonth } from '../format';
 import { isValidEmail } from './email';
-import { budgetIdFor, dueAlerts, effectiveBudgets } from './budgets';
+import { budgetIdFor, dueAlerts, effectiveBudgets, incomeAlertDue } from './budgets';
 import { enqueueEvent } from './sync/outbox';
 import { requestSync } from './sync/engine';
 
@@ -41,14 +41,24 @@ export async function checkBudgetAlerts(month = currentMonth()): Promise<BudgetA
       const categories = await db.categories.toArray();
       const profile = await db.profile.get('me');
       const existing = await db.budgetAlerts.where('month').equals(month).primaryKeys();
+      const existingIds = new Set(existing as string[]);
+      const triggeredAt = new Date().toISOString();
       const found = dueAlerts({
         transactions,
         budgets: effectiveBudgets(rows, profile?.monthlyBudget),
         categories,
         month,
-        existingIds: new Set(existing as string[]),
-        triggeredAt: new Date().toISOString(),
+        existingIds,
+        triggeredAt,
       });
+      const income = incomeAlertDue({
+        transactions,
+        month,
+        percent: profile?.alertPercent,
+        existingIds,
+        triggeredAt,
+      });
+      if (income) found.push(income);
       if (found.length > 0) await db.budgetAlerts.bulkAdd(found);
       const address = profile?.email?.trim() ?? '';
       if (isValidEmail(address)) {
@@ -63,6 +73,7 @@ export async function checkBudgetAlerts(month = currentMonth()): Promise<BudgetA
               spent: alert.spent,
               budget: alert.budget,
               month: alert.month,
+              basis: alert.basis ?? 'budget',
             },
           });
         }

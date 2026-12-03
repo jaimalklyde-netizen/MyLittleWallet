@@ -12,6 +12,10 @@ export interface Profile {
   firstName?: string;
   email?: string;
   monthlyBudget?: number;
+  /** Alerte sur les dépenses rapportées aux entrées du mois : pourcentage choisi (absent = désactivée). */
+  alertPercent?: number;
+  /** Notifications push activées sur cet appareil (abonnement enregistré sur le serveur). */
+  pushEnabled?: boolean;
   paymentModes: string[];
   lastPaymentMode?: string;
   onboardingDone: boolean;
@@ -163,8 +167,11 @@ export interface BudgetAlert {
   id: string;
   budgetId: string;
   month: string;
-  threshold: 80 | 100;
+  /** Seuil atteint, en pourcentage (80 et 100 pour un budget par catégorie ; pourcentage choisi pour les entrées). */
+  threshold: number;
   triggeredAt: string;
+  /** Base de calcul : « income » = dépenses rapportées aux entrées du mois ; absent = montant du budget. */
+  basis?: 'income' | 'budget';
   /** Dépense du budget au moment de l'alerte, en GNF. */
   spent: number;
   /** Montant du budget au moment de l'alerte, en GNF. */

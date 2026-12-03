@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -24,9 +25,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from .ai.router import AIRouter, load_models
 from .ai.schemas import validate_assist, validate_recommendations
 from .config import DEFAULT_AI_CONFIG, Settings, load_settings
-from .db import BudgetCopy, Device, EmailJob, MashiaCopy, SyncEvent, TransactionCopy, make_engine, make_session_factory
+from .db import BudgetCopy, Device, EmailJob, MashiaCopy, PushSubscription, SyncEvent, TransactionCopy, make_engine, make_session_factory
 from .email_jobs import process_due
 from .mail import format_gnf
+from .push import send_web_push
 from .security import RateLimiter, hash_token, is_valid_token_format
 from .sync import apply_events
 
@@ -37,6 +39,7 @@ HEALTH_CHECK_SECONDS = 600
 SYNC_LIMIT = (120, 60.0)  # appels par minute et par appareil
 AI_LIMIT = (30, 3600.0)  # appels par heure et par appareil
 AI_RECOMMENDATION_LIMIT = (10, 3600.0)
+PUSH_LIMIT = (60, 3600.0)  # envois par heure et par appareil
 
 SYSTEM_ASSIST = (
     "Tu lis une phrase de saisie d'argent en français (francs guinéens, GNF). "
@@ -83,6 +86,22 @@ class RecommendationsBody(BaseModel):
     expenses: int = Field(ge=0, le=10**12)
     categories: list[CategoryTotal] = Field(max_length=30)
     budgets: list[BudgetLine] = Field(max_length=30)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=10, max_length=200)
+    auth: str = Field(min_length=4, max_length=100)
+
+
+class PushSubscriptionBody(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=500)
+    keys: PushKeys
+
+
+class PushAlertBody(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    body: str = Field(min_length=1, max_length=200)
+    tag: str = Field(min_length=1, max_length=120)
 
 
 def create_app(
@@ -151,6 +170,51 @@ def create_app(
         if not request.app.state.limiter.allow(key, limit[0], limit[1]):
             raise HTTPException(status_code=429, detail="Trop de demandes, réessayez plus tard")
 
+    @app.post("/v1/push/subscribe", dependencies=[Depends(require_device)])
+    async def push_subscribe(body: PushSubscriptionBody, request: Request) -> dict[str, bool]:
+        cfg: Settings = request.app.state.settings
+        if not cfg.push_enabled:
+            raise HTTPException(status_code=503, detail="Notifications push non configurées")
+        if not body.endpoint.startswith("https://"):
+            raise HTTPException(status_code=400, detail="Abonnement invalide")
+        with request.app.state.session_factory() as session:
+            row = session.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
+            if row is None:
+                session.add(
+                    PushSubscription(
+                        endpoint=body.endpoint, p256dh=body.keys.p256dh, auth=body.keys.auth, created_at=_utcnow()
+                    )
+                )
+            else:
+                row.p256dh = body.keys.p256dh
+                row.auth = body.keys.auth
+            session.commit()
+        return {"ok": True}
+
+    @app.post("/v1/push/alert", dependencies=[Depends(require_device)])
+    async def push_alert(body: PushAlertBody, request: Request, x_device_token: str | None = Header(default=None)) -> dict[str, int]:
+        cfg: Settings = request.app.state.settings
+        if not cfg.push_enabled:
+            raise HTTPException(status_code=503, detail="Notifications push non configurées")
+        rate_limit(request, "push", PUSH_LIMIT, x_device_token)
+        payload = {"title": body.title, "body": body.body, "tag": body.tag}
+        sent = 0
+        removed = 0
+        with request.app.state.session_factory() as session:
+            rows = list(session.scalars(select(PushSubscription)))
+            for row in rows:
+                subscription = {"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}
+                status = await run_in_threadpool(
+                    send_web_push, subscription, payload, cfg.vapid_private_key, cfg.vapid_subject
+                )
+                if status in (404, 410):
+                    session.delete(row)
+                    removed += 1
+                elif 200 <= status < 300:
+                    sent += 1
+            session.commit()
+        return {"sent": sent, "removed": removed}
+
     @app.get("/v1/health")
     async def health(request: Request) -> dict[str, Any]:
         cfg: Settings = request.app.state.settings
@@ -158,7 +222,7 @@ def create_app(
         return {
             "ok": True,
             "auth": cfg.auth_enabled,
-            "features": {"email": cfg.email_enabled, "ai": rt.is_available("json"), "sheets": False},
+            "features": {"email": cfg.email_enabled, "ai": rt.is_available("json"), "sheets": False, "push": cfg.push_enabled},
         }
 
     @app.post("/v1/device/register")

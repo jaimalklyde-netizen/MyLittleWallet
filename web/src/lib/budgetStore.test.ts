@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db';
 import { currentMonth, localDate } from '../format';
-import { checkBudgetAlerts, setBudget } from './budgetStore';
+import { checkBudgetAlerts } from './budgetStore';
 import { createTransaction } from './transactions';
 
 beforeEach(async () => {
@@ -16,21 +16,23 @@ beforeEach(async () => {
     paymentModes: [],
     onboardingDone: true,
     typicalAmounts: {},
+    alertPercent: 80,
     createdAt: new Date().toISOString(),
   });
 });
 
 const emailEvents = () => db.outbox.filter((event) => event.entity === 'email').toArray();
 
-describe('alertes de budget et emails', () => {
+describe('alertes de dépenses sur les entrées', () => {
   it('met un seul email en file pour une alerte, même après deux vérifications', async () => {
-    await setBudget(undefined, 100000);
+    await createTransaction({ type: 'entree', amount: 100000, motif: 'salaire', date: localDate() });
     await createTransaction({ type: 'depense', amount: 90000, motif: 'riz', categoryId: 'cat-nourriture', date: localDate() });
 
     const first = await checkBudgetAlerts(currentMonth());
     const second = await checkBudgetAlerts(currentMonth());
 
     expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ basis: 'income', threshold: 80, spent: 90000, budget: 100000 });
     expect(second).toHaveLength(0);
     const emails = await emailEvents();
     expect(emails).toHaveLength(1);
@@ -38,12 +40,29 @@ describe('alertes de budget et emails', () => {
       jobId: `alert:${first[0].id}`,
       kind: 'budget_alert',
       to: 'achats@exemple.com',
+      alert: { basis: 'income', threshold: 80 },
     });
+  });
+
+  it('additionne plusieurs entrées et plusieurs dépenses du mois', async () => {
+    await createTransaction({ type: 'entree', amount: 60000, motif: 'vente 1', date: localDate() });
+    await createTransaction({ type: 'entree', amount: 40000, motif: 'vente 2', date: localDate() });
+    await createTransaction({ type: 'depense', amount: 50000, motif: 'achat 1', date: localDate() });
+    expect(await checkBudgetAlerts(currentMonth())).toHaveLength(0);
+    await createTransaction({ type: 'depense', amount: 50000, motif: 'achat 2', date: localDate() });
+    expect(await checkBudgetAlerts(currentMonth())).toHaveLength(1);
+  });
+
+  it('ne crée rien sans pourcentage choisi', async () => {
+    await db.profile.update('me', { alertPercent: undefined });
+    await createTransaction({ type: 'entree', amount: 100000, motif: 'salaire', date: localDate() });
+    await createTransaction({ type: 'depense', amount: 99000, motif: 'riz', categoryId: 'cat-nourriture', date: localDate() });
+    expect(await checkBudgetAlerts(currentMonth())).toHaveLength(0);
   });
 
   it('crée l’alerte mais n’envoie pas d’email sans adresse valide', async () => {
     await db.profile.update('me', { email: 'pas-une-adresse' });
-    await setBudget(undefined, 100000);
+    await createTransaction({ type: 'entree', amount: 100000, motif: 'salaire', date: localDate() });
     await createTransaction({ type: 'depense', amount: 90000, motif: 'riz', categoryId: 'cat-nourriture', date: localDate() });
 
     const due = await checkBudgetAlerts(currentMonth());

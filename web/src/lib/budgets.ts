@@ -4,7 +4,10 @@ import { formatGNF } from '../format';
 // Budgets et alertes (cahier, section 8). Calcul local et immédiat. Seule la dépense de l'espace personnel compte.
 
 export const GLOBAL_BUDGET_ID = 'global';
+// Seuils des budgets par catégorie. Le budget mensuel global n'alerte plus sur son montant : c'est l'alerte sur les entrées.
 export const ALERT_THRESHOLDS = [80, 100] as const;
+export const INCOME_ALERT_ID = 'income';
+export const INCOME_ALERT_LABEL = 'Dépenses du mois';
 
 export function budgetIdFor(categoryId?: string): string {
   return categoryId ? `cat:${categoryId}` : GLOBAL_BUDGET_ID;
@@ -49,7 +52,7 @@ export interface AlertInput {
 export function dueAlerts(input: AlertInput): BudgetAlert[] {
   const due: BudgetAlert[] = [];
   for (const budget of input.budgets) {
-    if (budget.amount <= 0) continue;
+    if (budget.amount <= 0 || budget.id === GLOBAL_BUDGET_ID) continue;
     const spent = monthSpend(input.transactions, input.month, budget.categoryId);
     const categoryName = input.categories.find((c) => c.id === budget.categoryId)?.name ?? 'Autre';
     const label = budget.categoryId ? `Budget ${categoryName}` : 'Budget mensuel';
@@ -72,8 +75,58 @@ export function dueAlerts(input: AlertInput): BudgetAlert[] {
   return due;
 }
 
+// Entrées du mois (espace personnel, hors suppressions). Plusieurs entrées s'additionnent.
+export function monthIncome(transactions: Transaction[], month: string): number {
+  let total = 0;
+  for (const t of transactions) {
+    if (t.deletedAt || t.space !== 'personnel' || t.type !== 'entree') continue;
+    if (!t.date.startsWith(month)) continue;
+    total += t.amount;
+  }
+  return total;
+}
+
+export interface IncomeAlertInput {
+  transactions: Transaction[];
+  month: string;
+  percent: number | undefined;
+  existingIds: ReadonlySet<string>;
+  triggeredAt: string;
+}
+
+// Alerte sur les dépenses du mois rapportées aux entrées du mois, au pourcentage choisi par l'utilisateur.
+// Pas d'alerte sans entrée (rien à comparer) ni sans pourcentage (fonction désactivée).
+// Recalculée à chaque appel : plusieurs entrées et plusieurs dépenses sont prises en compte.
+export function incomeAlertDue(input: IncomeAlertInput): BudgetAlert | null {
+  const { percent } = input;
+  if (percent === undefined || percent <= 0) return null;
+  const incomes = monthIncome(input.transactions, input.month);
+  if (incomes <= 0) return null;
+  const spent = monthSpend(input.transactions, input.month);
+  if (spent * 100 < incomes * percent) return null;
+  const id = alertId(INCOME_ALERT_ID, input.month, percent);
+  if (input.existingIds.has(id)) return null;
+  return {
+    id,
+    budgetId: INCOME_ALERT_ID,
+    month: input.month,
+    threshold: percent,
+    triggeredAt: input.triggeredAt,
+    spent,
+    budget: incomes,
+    label: INCOME_ALERT_LABEL,
+    basis: 'income',
+  };
+}
+
 // Texte de l'alerte, conforme au cahier : « Budget mensuel atteint à 80 % : il reste 300 000 GNF. »
-export function alertMessage(alert: Pick<BudgetAlert, 'label' | 'threshold' | 'spent' | 'budget'>): string {
+export function alertMessage(alert: Pick<BudgetAlert, 'label' | 'threshold' | 'spent' | 'budget' | 'basis'>): string {
+  if (alert.basis === 'income') {
+    if (alert.spent >= alert.budget) {
+      return `Dépenses supérieures aux entrées du mois : ${formatGNF(alert.spent)} sur ${formatGNF(alert.budget)}.`;
+    }
+    return `Dépenses atteintes à ${alert.threshold} % des entrées : ${formatGNF(alert.spent)} sur ${formatGNF(alert.budget)}.`;
+  }
   const remaining = alert.budget - alert.spent;
   if (remaining >= 0) return `${alert.label} atteint à ${alert.threshold} % : il reste ${formatGNF(remaining)}.`;
   return `${alert.label} dépassé : ${formatGNF(-remaining)} au-dessus du budget.`;

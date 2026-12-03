@@ -69,10 +69,11 @@ class ReceiptData(BaseModel):
 
 class AlertData(BaseModel):
     label: str = Field(min_length=1, max_length=120)
-    threshold: Literal[80, 100]
+    threshold: int = Field(ge=1, le=200)
     spent: int = Field(ge=0, le=MAX_AMOUNT)
     budget: int = Field(gt=0, le=MAX_AMOUNT)
     month: str = Field(pattern=MONTH_PATTERN)
+    basis: Literal["income", "budget"] = "budget"
 
 
 class EmailPayload(BaseModel):
@@ -181,7 +182,9 @@ def _apply_email(session: Session, event: EventEnvelope, now: datetime) -> None:
     if data.alert is None:
         raise ValueError("donnees_manquantes")
     a = data.alert
-    subject, html = render_budget_alert(label=a.label, threshold=a.threshold, spent=a.spent, budget=a.budget, month=a.month)
+    subject, html = render_budget_alert(
+        label=a.label, threshold=a.threshold, spent=a.spent, budget=a.budget, month=a.month, basis=a.basis
+    )
     enqueue(session, job_id=data.jobId, kind="budget_alert", to_address=data.to, subject=subject, html=html, receipt_number=None, now=now)
 
 

@@ -7,6 +7,7 @@ import { AssistantPanel } from './features/assistant/AssistantPanel';
 import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
 import { alertMessage } from './lib/budgets';
+import { sendAlertPush } from './lib/push';
 import { notify } from './lib/notify';
 import { Icon, type IconName } from './ui/Icon';
 import { Sheet } from './ui/Sheet';
@@ -42,7 +43,11 @@ function Shell() {
   useEffect(() => {
     if (!onboarded || transactions === undefined || budgetRows === undefined) return;
     void checkBudgetAlerts().then((due) => {
-      for (const alert of due) void notify('MyLittleWallet', alertMessage(alert), alert.id);
+      for (const alert of due) {
+        const text = alertMessage(alert);
+        void notify('MyLittleWallet', text, alert.id);
+        void sendAlertPush('MyLittleWallet', text, alert.id);
+      }
     });
   }, [onboarded, transactions, budgetRows, monthlyBudget]);
 

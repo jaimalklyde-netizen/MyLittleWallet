@@ -82,21 +82,26 @@ def render_receipt(
     return subject, _page("Reçu", rows, "Message envoyé automatiquement. Ne pas répondre.")
 
 
-def budget_alert_sentence(label: str, threshold: int, spent: int, budget: int) -> str:
+def budget_alert_sentence(label: str, threshold: int, spent: int, budget: int, basis: str = "budget") -> str:
     """Même formulation que l'application (lib/budgets.ts)."""
+    if basis == "income":
+        if spent >= budget:
+            return f"Dépenses supérieures aux entrées du mois : {format_gnf(spent)} sur {format_gnf(budget)}."
+        return f"Dépenses atteintes à {threshold} % des entrées : {format_gnf(spent)} sur {format_gnf(budget)}."
     remaining = budget - spent
     if remaining >= 0:
         return f"{label} atteint à {threshold} % : il reste {format_gnf(remaining)}."
     return f"{label} dépassé : {format_gnf(-remaining)} au-dessus du budget."
 
 
-def render_budget_alert(*, label: str, threshold: int, spent: int, budget: int, month: str) -> tuple[str, str]:
-    sentence = budget_alert_sentence(label, threshold, spent, budget)
+def render_budget_alert(*, label: str, threshold: int, spent: int, budget: int, month: str, basis: str = "budget") -> tuple[str, str]:
+    sentence = budget_alert_sentence(label, threshold, spent, budget, basis)
     subject = f"Alerte de budget ({month}) : {label}"
+    budget_row = "Entrées du mois" if basis == "income" else "Budget"
     rows = [
         ("Mois", month),
         ("Dépenses du mois", format_gnf(spent)),
-        ("Budget", format_gnf(budget)),
+        (budget_row, format_gnf(budget)),
     ]
     body = _page(
         "Alerte de budget",

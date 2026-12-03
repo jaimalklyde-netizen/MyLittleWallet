@@ -1013,3 +1013,9 @@ a.row-button {
   grid-template-columns: repeat(3, 1fr);
   margin-bottom: 14px;
 }
+
+/* Choix libre d'une date dans le formulaire de saisie (en plus des raccourcis). */
+.date-input {
+  width: 100%;
+  margin-top: 8px;
+}
