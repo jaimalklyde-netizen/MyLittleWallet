@@ -9,6 +9,7 @@ describe('intentions d’ajout', () => {
       amount: 25000,
       motif: 'riz',
       dayOffset: 0,
+      space: 'personnel',
     });
   });
 
@@ -19,6 +20,7 @@ describe('intentions d’ajout', () => {
       amount: 500000,
       motif: 'salaire',
       dayOffset: 0,
+      space: 'personnel',
     });
   });
 
@@ -29,6 +31,7 @@ describe('intentions d’ajout', () => {
       amount: undefined,
       motif: 'riz',
       dayOffset: 0,
+      space: 'personnel',
     });
   });
 

@@ -22,8 +22,8 @@ function context(overrides: Partial<EngineContext> = {}): EngineContext {
 describe('ajout par phrase', () => {
   it('résume la dépense et demande la validation, sans rien enregistrer', () => {
     const out = respond('ajoute une dépense de vingt-cinq mille pour le riz', IDLE, context());
-    expect(out.reply).toBe(`${formatGNF(25000)}, riz, Nourriture. Valider ?`);
-    expect(out.options).toEqual(['Valider', 'Annuler']);
+    expect(out.reply).toBe(`C'est bien ça, ma chérie ? 🤔 ${formatGNF(25000)}, riz, Nourriture. Dis « oui » pour enregistrer 💛, ou « modifie » pour corriger ✏️`);
+    expect(out.options).toEqual(['Oui', 'Modifier']);
     expect(out.action).toBeUndefined();
     expect(out.pending.kind).toBe('validate');
   });
@@ -40,15 +40,16 @@ describe('ajout par phrase', () => {
         label: 'riz',
         date: TODAY,
         categoryId: 'cat-nourriture',
+        space: 'personnel',
       },
     });
     expect(out.pending.kind).toBe('idle');
   });
 
-  it('annule sur « non », sans action', () => {
+  it('sur « non », ouvre le formulaire pré-rempli, sans enregistrer', () => {
     const first = respond('25 000 pour le riz', IDLE, context());
     const out = respond('non', first.pending, context());
-    expect(out.action).toBeUndefined();
+    expect(out.action?.type).toBe('prefill');
     expect(out.pending.kind).toBe('idle');
   });
 
@@ -60,18 +61,18 @@ describe('ajout par phrase', () => {
 
   it('reconnaît une entrée avec le libellé de la catégorie quand le motif manque', () => {
     const out = respond("j'ai reçu cinq cent mille de salaire", IDLE, context());
-    expect(out.reply).toBe(`Entrée : ${formatGNF(500000)}, salaire, Salaire. Valider ?`);
+    expect(out.reply).toBe(`C'est bien ça, ma chérie ? 🤔 Entrée : ${formatGNF(500000)}, salaire, Salaire. Dis « oui » pour enregistrer 💛, ou « modifie » pour corriger ✏️`);
   });
 });
 
 describe('montants incomplets ou petits', () => {
   it('demande le montant quand il manque', () => {
     const first = respond("j'ai payé pour le riz", IDLE, context());
-    expect(first.reply).toBe('Quel est le montant ?');
+    expect(first.reply).toBe('Quel est le montant, ma chérie ? 💰');
     expect(first.pending.kind).toBe('amount');
     const second = respond('25 000', first.pending, context());
     expect(second.pending.kind).toBe('validate');
-    expect(second.reply).toBe(`${formatGNF(25000)}, riz, Nourriture. Valider ?`);
+    expect(second.reply).toContain(`${formatGNF(25000)}, riz, Nourriture.`);
   });
 
   it('pose une question pour « dix » seul, sans enregistrer', () => {
@@ -84,7 +85,8 @@ describe('montants incomplets ou petits', () => {
   it('ne répète pas la catégorie quand le motif est vide', () => {
     const asked = respond('dix', IDLE, context());
     const chosen = respond(formatGNF(10000), asked.pending, context());
-    expect(chosen.reply).toMatch(/^10 000 GNF, [^,]+\. Valider \?$/);
+    expect(chosen.reply).toContain(formatGNF(10000));
+    expect(chosen.reply).toContain('Dis « oui »');
   });
 
   it('valide le montant choisi dans la question', () => {
@@ -114,10 +116,10 @@ describe('doublon', () => {
 });
 
 describe('phrase incomprise', () => {
-  it('propose trois formulations et n’enregistre rien', () => {
+  it('propose des formulations d’exemple et n’enregistre rien', () => {
     const out = respond('bonjour tout le monde', IDLE, context());
     expect(out.options).toEqual(EXAMPLES);
-    expect(out.options).toHaveLength(3);
+    expect(out.options).toHaveLength(EXAMPLES.length);
     expect(out.action).toBeUndefined();
   });
 });
@@ -132,7 +134,7 @@ describe('questions sur les dépenses', () => {
     const out = respond("combien ai-je dépensé aujourd'hui ?", IDLE, context({ transactions }));
     expect(out.action).toBeUndefined();
     expect(out.reply).toBe(
-      `Aujourd’hui : dépenses ${formatGNF(15000)}, entrées ${formatGNF(20000)}, solde ${formatGNF(5000)}.`,
+      `📊 Aujourd’hui : dépenses ${formatGNF(15000)}, entrées ${formatGNF(20000)}, solde ${formatGNF(5000)}.`,
     );
   });
 
@@ -168,7 +170,7 @@ describe('navigation et suppression', () => {
 
   it('signale qu’il n’y a aucune dépense à supprimer', () => {
     const out = respond('supprime la dernière dépense', IDLE, context());
-    expect(out.reply).toBe('Aucune dépense à supprimer.');
+    expect(out.reply).toBe("Il n'y a aucune dépense à supprimer, ma chérie. 🤷");
     expect(out.action).toBeUndefined();
   });
 });

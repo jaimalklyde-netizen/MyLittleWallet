@@ -9,6 +9,7 @@ import { AssistantPanel } from './features/assistant/AssistantPanel';
 import { GuidedTour } from './features/tour/GuidedTour';
 import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
+import { DRAFT_EVENT, peekPendingDraft } from './lib/draftStore';
 import { alertMessage } from './lib/budgets';
 import { sendAlertPush } from './lib/push';
 import { notify } from './lib/notify';
@@ -91,6 +92,12 @@ function Shell() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const closeSheet = useCallback(() => setSheet({ open: false }), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  // L'assistant prépare une saisie à corriger : la feuille s'ouvre dans l'espace compris.
+  useEffect(() => {
+    const openDraft = () => setSheet({ open: true, space: peekPendingDraft()?.space ?? 'personnel' });
+    window.addEventListener(DRAFT_EVENT, openDraft);
+    return () => window.removeEventListener(DRAFT_EVENT, openDraft);
+  }, []);
   const openEdit = useCallback((transaction: Transaction) => setSheet({ open: true, transaction }), []);
 
   // Tableau de bord administrateur : hors connexion de l'application, il n'ouvre aucune session sur cet appareil.
@@ -105,11 +112,11 @@ function Shell() {
       <button
         type="button"
         className="assistant-button"
-        aria-label="Bébé Klyde, assistant vocal et textuel"
+        aria-label="Assistant Bébé Klyde"
         data-tour="assistant"
         onClick={() => setAssistantOpen(true)}
       >
-        <Icon name="mic" size={20} />
+        <Icon name="ai" size={20} />
       </button>
       <button type="button" className="reload-button" aria-label="Recharger l'application" title="Recharger" onClick={() => void reloadApp()}>
         <Icon name="refresh" size={20} />
@@ -157,7 +164,7 @@ function Shell() {
         )}
       </Sheet>
 
-      <Sheet open={assistantOpen} title="Bébé Klyde" onClose={closeAssistant}>
+      <Sheet open={assistantOpen} title="Assistant · Bébé Klyde ❤️" onClose={closeAssistant}>
         {assistantOpen && <AssistantPanel onClose={closeAssistant} />}
       </Sheet>
 

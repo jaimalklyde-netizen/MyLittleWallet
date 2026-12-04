@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { db, type OperationSpace, type Transaction } from '../../db';
 import { localDate } from '../../format';
+import { clearPendingDraft, peekPendingDraft } from '../../lib/draftStore';
 import {
   learnFromChoice,
   createTransaction,
@@ -53,14 +54,23 @@ export function ExpenseForm({
   const history = useLiveQuery(() => db.transactions.toArray(), [], []);
   const lexicon = useLiveQuery(() => db.lexicon.toArray(), [], []);
 
-  const [type, setType] = useState<'depense' | 'entree'>(transaction ? (transaction.type === 'entree' ? 'entree' : 'depense') : defaultKindOf(space));
-  const [digits, setDigits] = useState(transaction ? String(transaction.amount) : '');
-  const [motif, setMotif] = useState(transaction?.motif ?? '');
-  const [chosenCategory, setChosenCategory] = useState<string | undefined>(transaction?.categoryId);
+  // Brouillon de l'assistant (à corriger) : lu une fois au montage, puis oublié.
+  const [draft] = useState(() => (transaction ? null : peekPendingDraft()));
+  useEffect(() => {
+    clearPendingDraft();
+  }, []);
+  const [type, setType] = useState<'depense' | 'entree'>(
+    transaction ? (transaction.type === 'entree' ? 'entree' : 'depense') : draft ? draft.type : defaultKindOf(space),
+  );
+  const [digits, setDigits] = useState(transaction ? String(transaction.amount) : draft ? String(draft.amount) : '');
+  const [motif, setMotif] = useState(transaction?.motif ?? draft?.motif ?? '');
+  const [chosenCategory, setChosenCategory] = useState<string | undefined>(transaction?.categoryId ?? draft?.categoryId);
   const [chosenPayment, setChosenPayment] = useState<string | undefined>(transaction?.paymentMode);
-  const [date, setDate] = useState(transaction?.date ?? localDate());
+  const [date, setDate] = useState(transaction?.date ?? draft?.date ?? localDate());
   const [confirmedSmall, setConfirmedSmall] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Deux étapes tenant dans l'écran : l'essentiel, puis les options secondaires (bouton Retour pour revenir).
+  const [step, setStep] = useState<'main' | 'options'>('main');
   // Position : celle déjà enregistrée (modification), ou celle captée avant l'enregistrement (création).
   const [location, setLocation] = useState<TransactionLocation | undefined>(undefined);
   const [locating, setLocating] = useState(false);
@@ -185,6 +195,8 @@ export function ExpenseForm({
   return (
     <div className={space === 'personnel' ? 'form' : 'form form-compact'}>
       <div className="form-body">
+      {step === 'main' && (
+      <>
       <div className="segmented segmented-two" role="group" aria-label="Type de mouvement">
         <button type="button" aria-pressed={type === 'depense'} onClick={() => { setType('depense'); setChosenCategory(undefined); }}>
           {info.outLabel}
@@ -247,10 +259,24 @@ export function ExpenseForm({
           </button>
         ))}
       </div>
+      </>
+      )}
 
-      {/* Options secondaires : ouvertes pour le personnel (inchangé) et en modification ; repliées pour les autres espaces. */}
-      <details className="more-options" open={space === 'personnel' || editing}>
-        <summary>Plus d’options</summary>
+      {step === 'main' && (
+        <button type="button" className="more-options-link" onClick={() => setStep('options')}>
+          <span>Plus d’options</span>
+          <span aria-hidden="true">›</span>
+        </button>
+      )}
+
+      {step === 'options' && (
+      <div className="options-step">
+        <div className="step-head">
+          <button type="button" className="link-button" onClick={() => setStep('main')}>
+            ‹ Retour
+          </button>
+          <h3 className="step-title">Plus d’options</h3>
+        </div>
       <label className="field">
         <span>Autre catégorie</span>
         <select value={effectiveCategory ?? ''} onChange={(e) => setChosenCategory(e.target.value)}>
@@ -314,9 +340,9 @@ export function ExpenseForm({
         )}
       </div>
 
-      </details>
-
       {transaction && <ReceiptPanel transactionId={transaction.id} />}
+      </div>
+      )}
       </div>
 
       <div className="form-footer">

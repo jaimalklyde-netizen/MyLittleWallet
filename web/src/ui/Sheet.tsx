@@ -15,6 +15,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const element = useRef<HTMLDialogElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
   // Fermeture déjà signalée au parent (par l'état ou par un appui extérieur) : l'événement close qui suit est ignoré.
   const closeReported = useRef(false);
@@ -25,6 +26,8 @@ export function Sheet({
     if (!dialog) return;
     if (open && !dialog.open) {
       dialog.showModal();
+      // Le navigateur donne le focus à la première puce (contour bleu, choix déjà actif) : on le pose sur le titre.
+      titleRef.current?.focus({ preventScroll: true });
     } else if (!open && dialog.open) {
       closeReported.current = true;
       dialog.close();
@@ -69,7 +72,7 @@ export function Sheet({
       {open && (
         <>
           <div className="sheet-handle" aria-hidden="true" />
-          <h2 id={titleId} className="sheet-title">
+          <h2 ref={titleRef} id={titleId} className="sheet-title" tabIndex={-1}>
             {title}
           </h2>
           {/* Seul ce bloc défile : l'en-tête et un éventuel pied de formulaire restent en place. */}

@@ -157,24 +157,29 @@ function Report({ report, accountEmail, onRefresh }: { report: AnalysisReport; a
             ['Dépenses par rapport au mois précédent', d.expenseChange === null ? '—' : `${signed(d.expenseChange)} %`],
           ]}
         />
-        {d.topCategories.length > 0 && (
-          <ValueTable
-            caption="Postes principaux du mois"
-            head={['Poste', 'Montant', 'Part']}
-            rows={d.topCategories.map((c) => [c.name, formatGNF(c.amount), c.share === null ? '—' : `${c.share} %`])}
-          />
-        )}
-        {d.budgets.length > 0 && (
-          <ValueTable
-            caption="Budgets du mois"
-            head={['Budget', 'Dépensé', 'Situation']}
-            rows={d.budgets.map((b) => [
-              b.name,
-              formatGNF(b.spent),
-              b.over > 0 ? `Dépassé de ${formatGNF(b.over)}` : b.percent === null ? '—' : `${b.percent} % utilisé`,
-            ])}
-          />
-        )}
+        {/* Tableaux toujours affichés : sans donnée, la valeur par défaut est visible (0, « — »). */}
+        <ValueTable
+          caption="Postes principaux du mois"
+          head={['Poste', 'Montant', 'Part']}
+          rows={
+            d.topCategories.length > 0
+              ? d.topCategories.map((c) => [c.name, formatGNF(c.amount), c.share === null ? '—' : `${c.share} %`])
+              : [['Aucun poste ce mois-ci', formatGNF(0), '—']]
+          }
+        />
+        <ValueTable
+          caption="Budgets du mois"
+          head={['Budget', 'Dépensé', 'Situation']}
+          rows={
+            d.budgets.length > 0
+              ? d.budgets.map((b) => [
+                  b.name,
+                  formatGNF(b.spent),
+                  b.over > 0 ? `Dépassé de ${formatGNF(b.over)}` : b.percent === null ? '—' : `${b.percent} % utilisé`,
+                ])
+              : [['Aucun budget défini', formatGNF(0), '—']]
+          }
+        />
       </section>
 
       <section className="card" aria-labelledby="analysis-future-title">

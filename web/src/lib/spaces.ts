@@ -29,6 +29,7 @@ export const SPACE_CATEGORIES: readonly SpaceCategory[] = [
   { id: 'cat-ep-precaution', name: 'Épargne de précaution', kind: 'entree', space: 'epargne', motifs: ['Versement', "Retrait d'urgence"] },
   { id: 'cat-ep-projet', name: 'Projet', kind: 'entree', space: 'epargne', motifs: ['Versement projet', 'Retrait projet'] },
   { id: 'cat-ep-tontine', name: 'Tontine', kind: 'entree', space: 'epargne', motifs: ['Cotisation', 'Réception de la tontine'] },
+  { id: 'cat-ep-retrait', name: 'Retraits', kind: 'depense', space: 'epargne', motifs: ['Retrait d’urgence', 'Retrait projet'] },
   { id: 'cat-dt-emprunt', name: 'Emprunt reçu', kind: 'entree', space: 'dette', motifs: ['Prêt reçu', 'Crédit fournisseur'] },
   { id: 'cat-dt-remboursement', name: 'Remboursement', kind: 'depense', space: 'dette', motifs: ['Mensualité', 'Remboursement partiel', 'Solde du prêt'] },
   { id: 'cat-dt-pret', name: 'Prêt accordé', kind: 'depense', space: 'dette', motifs: ['Prêt à un proche'] },

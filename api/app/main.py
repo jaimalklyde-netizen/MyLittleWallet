@@ -74,7 +74,8 @@ SYSTEM_ASSIST = (
     "Réponds uniquement en JSON : "
     '{"kind": "expense" ou "income" ou "answer" ou "unknown", "amount": entier en GNF, "motif": texte court, "answer": texte court}. '
     "Une dépense ou une entrée a un montant entier. Une question donne kind answer. Sinon kind unknown. "
-    "Aucun emoji."
+    "Dans le champ answer, tutoie toujours la personne et appelle-la « ma chérie », avec un ou deux emojis adaptés (💛, 📊, 🤔). "
+    "Le champ motif reste sans emoji."
 )
 SYSTEM_RECOMMENDATIONS = (
     "Tu proposes des conseils d'économie pour un budget personnel, en français, sans emoji. "

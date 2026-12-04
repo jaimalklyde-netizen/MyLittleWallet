@@ -89,6 +89,21 @@ button {
   cursor: pointer;
 }
 
+/* Focus aux couleurs du thème, sans le contour bleu du navigateur. Seul le clavier le voit. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Le titre de feuille reçoit le focus à l'ouverture pour que rien ne soit entouré : pas de contour. */
+.sheet-title:focus-visible {
+  outline: none;
+}
+
 .num {
   font-variant-numeric: tabular-nums;
 }
@@ -281,6 +296,11 @@ button {
 }
 
 /* Feuille du bas : <dialog> modal natif (voir ui/Sheet.tsx). Marges et bordures par défaut du navigateur retirées. */
+/* Fond figé pendant qu'une feuille est ouverte : ni défilement vertical ni glissement horizontal. */
+html:has(.sheet[open]) {
+  overflow: hidden;
+}
+
 .sheet {
   position: fixed;
   inset: auto 0 0 0;
@@ -291,6 +311,7 @@ button {
   border: 0;
   overflow: hidden;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 8px 16px 0;
   border-radius: 20px 20px 0 0;
   background: var(--card);
@@ -607,6 +628,16 @@ a.row-button {
   scrollbar-width: none;
 }
 
+/* Dans une feuille, les choix passent à la ligne au lieu de glisser horizontalement. */
+.sheet .chips-scroll {
+  flex-wrap: wrap;
+  overflow-x: visible;
+}
+
+.actions + .card {
+  margin-top: 16px;
+}
+
 .chips-scroll::-webkit-scrollbar {
   display: none;
 }
@@ -749,6 +780,43 @@ a.row-button {
 .form-footer .btn-danger {
   min-height: 44px;
   font-size: 15px;
+}
+
+/* Étape « Plus d’options » : une ligne pour y aller, un en-tête avec Retour pour en revenir. */
+.more-options-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.options-step {
+  display: flex;
+  flex-direction: column;
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.step-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
 }
 
 /* Options secondaires repliées : une seule ligne cliquable, sans marqueur natif. */
@@ -1345,6 +1413,48 @@ a.chip {
   gap: 8px;
   margin-top: 2px;
 }
+
+/* Outils d'une bulle : icônes seules, sans mot. */
+.icon-button-small {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+}
+
+/* Autres conversations de l'assistant. */
+.conversation-list {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.conversation-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+}
+
+.conversation-item.is-current {
+  border-color: var(--accent);
+}
+
+.conversation-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 500;
+}
 .link-button.small {
   min-height: 32px;
   padding: 4px 6px;
@@ -1527,4 +1637,39 @@ a.chip {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.02em;
+}
+
+/* Petits écrans (hauteur sous 800 px) : espacements resserrés dans la feuille « + » pour tenir davantage à l'écran. */
+@media (max-height: 800px) {
+  .form .form-body .amount {
+    padding: 2px 0 6px;
+  }
+
+  .form .form-body .amount-value {
+    font-size: 36px;
+  }
+
+  .form .form-body .numpad {
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .form .form-body .numpad-key {
+    min-height: 38px;
+  }
+
+  .form .form-body .field,
+  .form .form-body .chips,
+  .form .form-body .segmented {
+    margin-bottom: 10px;
+  }
+
+  .form .form-body .chips {
+    gap: 6px;
+  }
+
+  .form .form-body .chip {
+    min-height: 32px;
+    padding: 4px 12px;
+  }
 }

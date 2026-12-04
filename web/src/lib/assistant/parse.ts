@@ -1,3 +1,4 @@
+import type { OperationSpace } from '../../db';
 import { findAmount, tokenize } from './numbers';
 
 // Compréhension locale d'une phrase : intention, montant, sens, motif, date (cahier, section 10).
@@ -6,7 +7,7 @@ export type Sense = 'depense' | 'entree';
 export type Period = 'day' | 'week' | 'month';
 
 export type Intent =
-  | { kind: 'add'; type: Sense; amount?: number; motif: string; dayOffset: number }
+  | { kind: 'add'; type: Sense; amount?: number; motif: string; dayOffset: number; space: OperationSpace }
   | { kind: 'query'; period: Period }
   | { kind: 'open'; route: string; label: string }
   | { kind: 'delete-last' }
@@ -32,6 +33,33 @@ const EXPENSE_WORDS = new Set(['depense', 'depenser', 'paye', 'payer', 'achete',
 const INCOME_WORDS = new Set(['recu', 'recue', 'recevoir', 'gagne', 'gagner', 'donne', 'donner', 'entree', 'salaire']);
 const INCOME_MOTIFS = new Set(['salaire', 'vente']);
 
+// Espaces : mots qui désignent l'espace (investissement, épargne, dette, personnel).
+const SPACE_WORDS = new Map<string, OperationSpace>([
+  ['investissement', 'investissement'], ['investir', 'investissement'], ['investi', 'investissement'], ['invest', 'investissement'],
+  ['placement', 'investissement'],
+  ['epargne', 'epargne'], ['epargner', 'epargne'], ['versement', 'epargne'], ['verse', 'epargne'],
+  ['dette', 'dette'], ['dettes', 'dette'], ['emprunt', 'dette'], ['emprunte', 'dette'], ['pret', 'dette'], ['prete', 'dette'],
+  ['rembourse', 'dette'], ['rembourser', 'dette'], ['remboursement', 'dette'], ['mensualite', 'dette'],
+  ['personnel', 'personnel'], ['personnelle', 'personnel'], ['perso', 'personnel'],
+]);
+const SPACE_INCOME = new Set(['revenu', 'recu', 'gagne', 'dividende', 'loyer', 'revente']);
+const SPACE_WITHDRAW = new Set(['retrait', 'retirer', 'retire']);
+const SPACE_REPAY = new Set(['rembourse', 'rembourser', 'remboursement', 'mensualite', 'interets']);
+const SPACE_BORROW = new Set(['emprunt', 'emprunte', 'recu']);
+
+// Sens d'une opération dans un espace : investissement « revenu » = entrée ; épargne « versement » = entrée ;
+// dette « emprunt reçu » = entrée, « remboursement » = dépense.
+function spaceSense(space: OperationSpace, tokens: string[]): Sense {
+  const has = (words: Set<string>) => tokens.some((token) => words.has(token));
+  if (space === 'investissement') return has(SPACE_INCOME) ? 'entree' : 'depense';
+  if (space === 'epargne') return has(SPACE_WITHDRAW) ? 'depense' : 'entree';
+  if (space === 'dette') {
+    if (has(SPACE_REPAY)) return 'depense';
+    return has(SPACE_BORROW) ? 'entree' : 'depense';
+  }
+  return 'depense';
+}
+
 // Mots sans valeur pour le motif : verbes, articles, prépositions, unités, périodes.
 const STOP_WORDS = new Set([
   'ajoute', 'ajouter', 'enregistre', 'enregistrer', 'depense', 'depenser', 'paye', 'payer', 'achete', 'acheter',
@@ -42,6 +70,9 @@ const STOP_WORDS = new Set([
   'combien', 'solde', 'consulte', 'consulter', 'quel', 'quelle', 'total', 'montre', 'montrer', 'reste',
   'ouvre', 'ouvrir', 'va', 'aller', 'affiche', 'afficher', 'supprime', 'supprimer', 'efface', 'effacer',
   'derniere', 'dernier',
+  'investissement', 'investir', 'investi', 'invest', 'placement', 'epargne', 'epargner', 'versement', 'verse',
+  'dette', 'dettes', 'emprunt', 'emprunte', 'pret', 'prete', 'rembourse', 'rembourser', 'remboursement', 'mensualite',
+  'personnel', 'personnelle', 'perso', 'dans', 'mon', 'ma', 'mes',
 ]);
 
 // Date relative : « avant-hier », « hier », « aujourd'hui », « ce matin ». Par défaut, aujourd'hui.
@@ -87,8 +118,10 @@ export function parseUtterance(text: string): Intent {
     .slice(0, 3)
     .join(' ');
 
+  const space = tokens.map((token) => SPACE_WORDS.get(token)).find((item) => item !== undefined) ?? 'personnel';
   let type: Sense = 'depense';
-  if (!has(EXPENSE_WORDS) && (has(INCOME_WORDS) || INCOME_MOTIFS.has(motif))) type = 'entree';
+  if (space !== 'personnel') type = spaceSense(space, tokens);
+  else if (!has(EXPENSE_WORDS) && (has(INCOME_WORDS) || INCOME_MOTIFS.has(motif))) type = 'entree';
 
-  return { kind: 'add', type, amount: amount?.value, motif, dayOffset: day.offset };
+  return { kind: 'add', type, amount: amount?.value, motif, dayOffset: day.offset, space };
 }
