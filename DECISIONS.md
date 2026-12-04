@@ -92,8 +92,8 @@ Référence fonctionnelle : [CAHIER_DE_CHARGES.md](CAHIER_DE_CHARGES.md). Ce fic
 - Analyse IA : seuls des totaux agrégés partent vers le serveur (totaux par catégorie du mois et du mois précédent, budgets, entrées, dépenses), jamais le détail des mouvements. Demandée uniquement sur action de l'utilisateur.
 - Aucune clé réelle dans le code, le dépôt ou les journaux. Les clés sont fournies par le propriétaire en fin de projet (voir `CONFIG.md`).
 - Non fait en phase 4 : déploiement sur Hugging Face Space (pas de workflow, pas de clés) ; appels réels à Brevo et aux fournisseurs d'IA (aucune clé) ; Google Sheets (phase 6) ; Mashia (phase 5) ; tests sur Android et iPhone.
-- À traiter : les mouvements créés avant la phase 4 n'ont pas d'événement dans la file, donc ils ne sont jamais envoyés au serveur. Il faut une reprise unique qui inscrit les mouvements existants dans la file.
-- À traiter : hors mode serveur (`VITE_API_URL` vide), la file continue de grossir sans jamais se vider. Sans effet visible, mais à borner.
+- Traité : reprise unique des mouvements créés avant la phase 4 (`web/src/lib/sync/legacy.ts`, drapeau `profile.legacyOutboxDone`). Les événements rejetés par le serveur sont rejoués, cinq fois au plus (`requeueRejected`, `web/src/lib/sync/engine.ts`).
+- Ouvert, choix délibéré : hors mode serveur (`VITE_API_URL` vide), la file garde les événements en attente jusqu'à l'ajout d'un serveur. Les borner supprimerait des données non envoyées ; ce n'est pas fait.
 
 ## Idées v2 (hors phase 0)
 
