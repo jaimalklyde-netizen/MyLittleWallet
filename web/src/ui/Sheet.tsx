@@ -72,7 +72,8 @@ export function Sheet({
           <h2 id={titleId} className="sheet-title">
             {title}
           </h2>
-          {children}
+          {/* Seul ce bloc défile : l'en-tête et un éventuel pied de formulaire restent en place. */}
+          <div className="sheet-content">{children}</div>
         </>
       )}
     </dialog>

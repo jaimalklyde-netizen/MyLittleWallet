@@ -10,9 +10,11 @@ export type IconName =
   | 'check'
   | 'backspace'
   | 'trash'
-  | 'chevron';
+  | 'chevron'
+  | 'refresh';
 
 const PATHS: Record<IconName, string[]> = {
+  refresh: ['M19.5 12a7.5 7.5 0 1 1-2.2-5.3', 'M19.5 4.5v4h-4'],
   backspace: ['M20 6H9l-5 6 5 6h11a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z', 'M13 10l4 4', 'M17 10l-4 4'],
   trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13'],
   chevron: ['M9 5l7 7-7 7'],

@@ -289,13 +289,44 @@ button {
   max-height: 88dvh;
   margin: 0;
   border: 0;
-  overflow-y: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
-  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
+  padding: 8px 16px 0;
   border-radius: 20px 20px 0 0;
   background: var(--card);
   color: inherit;
   animation: sheet-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Colonne flex seulement quand la feuille est ouverte : un <dialog> fermé reste masqué. */
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet-handle,
+.sheet-title {
+  flex: none;
+}
+
+/* Corps de la feuille : seul ce bloc défile ; le pied de formulaire reste visible en bas. */
+.sheet-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+.sheet-content:has(> .form) {
+  padding-bottom: 0;
+}
+
+/* Les blocs du corps (ex. choix d'espace) gardent leur hauteur ; seul le formulaire rétrécit pour défiler. */
+.sheet-content > :not(.form) {
+  flex: none;
 }
 
 .sheet::backdrop {
@@ -320,7 +351,8 @@ button {
 }
 
 /* Assistant : bouton micro dans l'en-tête, conversation et saisie. */
-.assistant-button {
+.assistant-button,
+.reload-button {
   position: fixed;
   top: calc(12px + env(safe-area-inset-top));
   right: 16px;
@@ -334,6 +366,11 @@ button {
   background: var(--card);
   color: var(--accent);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+/* Juste à gauche du bouton de l'assistant. */
+.reload-button {
+  right: 64px;
 }
 
 .assistant-log {
@@ -674,15 +711,95 @@ a.row-button {
   margin-top: 6px;
 }
 
-/* Feuille du bas : les boutons d'action restent visibles en bas, le formulaire défile au-dessus. */
-.sheet .actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  margin: 0 -16px;
-  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+/* Formulaire dans la feuille : corps défilant, pied fixe (hors de la zone qui défile). */
+.form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.form-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 12px;
+}
+
+.form-footer {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 0 calc(12px + env(safe-area-inset-bottom));
   background: var(--card);
-  box-shadow: 0 -10px 12px -12px rgba(0, 0, 0, 0.18);
+  border-top: 1px solid var(--sep);
+}
+
+.form-footer .btn-primary {
+  min-height: 52px;
+}
+
+.form-footer .btn-secondary {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.form-footer .btn-danger {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+/* Options secondaires repliées : une seule ligne cliquable, sans marqueur natif. */
+.more-options {
+  margin: 0 0 8px;
+}
+
+.more-options > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.more-options > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-options > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+  transition: transform 160ms ease;
+}
+
+.more-options[open] > summary::after {
+  transform: rotate(-135deg);
+}
+
+.more-options[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* Pavé plus bas dans les espaces investissement, épargne et dette : le formulaire tient sans défiler. */
+.form-compact .numpad {
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.form-compact .numpad-key {
+  min-height: 44px;
+  font-size: 20px;
 }
 
 .btn-primary,

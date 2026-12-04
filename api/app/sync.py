@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .auth import budget_key
-from .db import BudgetCopy, EmailJob, MashiaCopy, ProfileCopy, SyncEvent, TransactionCopy
+from .db import BudgetCopy, EmailJob, MashiaCopy, ProfileCopy, RecordCopy, SyncEvent, TransactionCopy
 from .email_jobs import enqueue, next_receipt_number
 from .mail import is_valid_address, render_budget_alert, render_receipt
 
@@ -33,7 +33,7 @@ SPACES = Literal["personnel", "investissement", "epargne", "dette", "mashia"]
 
 class EventEnvelope(BaseModel):
     id: str = Field(min_length=1, max_length=36)
-    entity: Literal["transaction", "budget", "email", "mashia"]
+    entity: Literal["transaction", "budget", "email", "mashia", "record"]
     operation: Literal["create", "update", "delete", "upsert", "send"]
     payload: dict[str, Any]
     createdAt: str = Field(max_length=40)
@@ -98,6 +98,17 @@ class MashiaPayload(BaseModel):
 
 
 MASHIA_MAX_ROW_CHARS = 4000
+# Données locales hors transactions : lexique, budgets, alertes, historique de l'assistant (copie par compte).
+RECORD_STORES = ("lexicon", "budget", "budgetAlert", "alertState", "assistantMessage")
+MAX_RECORD_CHARS = 6000
+
+
+class RecordPayload(BaseModel):
+    store: Literal["lexicon", "budget", "budgetAlert", "alertState", "assistantMessage"]
+    id: str = Field(min_length=1, max_length=160)
+    updatedAt: str = Field(min_length=1, max_length=40)
+    deletedAt: str | None = Field(default=None, max_length=40)
+    payload: dict[str, Any] = Field(default_factory=dict)
 
 
 @dataclass
@@ -163,6 +174,27 @@ def _apply_budget(session: Session, event: EventEnvelope, user_id: str) -> None:
         row.payload = data.model_dump()
 
 
+def _apply_record(session: Session, event: EventEnvelope, user_id: str) -> None:
+    """Enregistrement du compte : la version la plus récente gagne ; une suppression reste une marque, jamais un effacement."""
+    data = RecordPayload.model_validate(event.payload)
+    if len(json.dumps(data.payload, ensure_ascii=False)) > MAX_RECORD_CHARS:
+        raise ValueError("enregistrement_trop_grand")
+    row = session.get(RecordCopy, (user_id, data.store, data.id))
+    if row is not None and row.updated_at >= data.updatedAt:
+        return  # version identique ou plus récente déjà reçue
+    if row is None:
+        session.add(
+            RecordCopy(
+                user_id=user_id, store=data.store, record_id=data.id, updated_at=data.updatedAt,
+                deleted_at=data.deletedAt, payload=data.payload,
+            )
+        )
+    else:
+        row.updated_at = data.updatedAt
+        row.deleted_at = data.deletedAt
+        row.payload = data.payload
+
+
 def _apply_email(session: Session, event: EventEnvelope, now: datetime, user_id: str) -> None:
     data = EmailPayload.model_validate(event.payload)
     if not is_valid_address(data.to):
@@ -221,6 +253,8 @@ def apply_events(session: Session, raw_events: list[dict[str, Any]], now: dateti
                 _apply_budget(session, event, user_id)
             elif event.entity == "mashia":
                 _apply_mashia(session, event, user_id)
+            elif event.entity == "record":
+                _apply_record(session, event, user_id)
             else:
                 _apply_email(session, event, now, user_id)
         except ValidationError:
@@ -256,11 +290,16 @@ def pull_rows(session: Session, user_id: str) -> dict[str, Any]:
     transactions = session.scalars(select(TransactionCopy).where(TransactionCopy.user_id == user_id)).all()
     budgets = session.scalars(select(BudgetCopy).where(BudgetCopy.user_id == user_id)).all()
     mashia = session.scalars(select(MashiaCopy).where(MashiaCopy.user_id == user_id)).all()
+    records = session.scalars(select(RecordCopy).where(RecordCopy.user_id == user_id)).all()
     profile = session.get(ProfileCopy, user_id)
     return {
         "transactions": [row.payload for row in transactions],
         "budgets": [row.payload for row in budgets],
         "mashia": [{"kind": row.kind, "row": row.payload} for row in mashia],
+        "records": [
+            {"store": row.store, "id": row.record_id, "updatedAt": row.updated_at, "deletedAt": row.deleted_at, "payload": row.payload}
+            for row in records
+        ],
         "profile": {"updatedAt": profile.updated_at, "payload": profile.payload} if profile is not None else None,
     }
 

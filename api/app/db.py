@@ -113,6 +113,21 @@ class ProfileCopy(Base):
     payload: Mapped[dict] = mapped_column(JSON)
 
 
+class RecordCopy(Base):
+    """Copie par compte des données locales hors transactions et budgets Mashia : lexique, budgets, alertes, historique de l'assistant.
+
+    Une ligne ne se remplace que par une version plus récente. Une suppression est une marque (deleted_at) : rien n'est effacé.
+    """
+
+    __tablename__ = "records_copy"
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    store: Mapped[str] = mapped_column(String(24), primary_key=True)
+    record_id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    updated_at: Mapped[str] = mapped_column(String(40))
+    deleted_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
 class EmailJob(Base):
     """Un email en file. L'identifiant est « <compte>:<identifiant du téléphone> » : un même reçu ou une même alerte ne part qu'une fois."""
 

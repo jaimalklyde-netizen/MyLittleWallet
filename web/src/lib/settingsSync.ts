@@ -119,8 +119,8 @@ export async function applyRemote(remote: RemoteProfile): Promise<void> {
       onboardingDone: true,
     };
     await db.profile.put(next);
+    // Fusion : les catégories du serveur remplacent celles de même identifiant ; les autres restent en place.
     if (Array.isArray(s.categories) && s.categories.length > 0) {
-      await db.categories.clear();
       await db.categories.bulkPut(s.categories);
     }
   });

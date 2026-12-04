@@ -42,6 +42,7 @@ describe('écritures locales', () => {
   it('compte une correction pour trois usages', async () => {
     await learnFromChoice('taxi', 'cat-plaisir', 'cat-transport');
     const entry = await db.lexicon.get('taxi');
-    expect(entry).toEqual({ key: 'taxi', categoryId: 'cat-plaisir', uses: 3, corrections: 1 });
+    expect(entry).toEqual({ key: 'taxi', categoryId: 'cat-plaisir', uses: 3, corrections: 1, updatedAt: expect.any(String) });
+    expect((await db.outbox.toArray()).map((event) => event.entity)).toEqual(['record']);
   });
 });

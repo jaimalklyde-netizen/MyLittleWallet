@@ -1,6 +1,7 @@
 import { db, type Space, type Transaction, type TxType } from '../db';
 import { localDate } from '../format';
 import { enqueueEvent } from './sync/outbox';
+import { enqueueRecord } from './sync/records';
 import { requestSync } from './sync/engine';
 import { motifKey } from './normalize';
 
@@ -118,13 +119,24 @@ export async function setTransactionLocation(id: string, location: TransactionLo
 export async function learnFromChoice(motif: string, chosenCategoryId: string, suggestedFirst?: string): Promise<void> {
   const key = motifKey(motif);
   if (!key) return;
-  const existing = await db.lexicon.get(key);
   const corrected = suggestedFirst !== undefined && suggestedFirst !== chosenCategoryId;
   const weight = corrected ? 3 : 1;
-  await db.lexicon.put({
-    key,
-    categoryId: chosenCategoryId,
-    uses: (existing?.uses ?? 0) + weight,
-    corrections: (existing?.corrections ?? 0) + (corrected ? 1 : 0),
+  const now = new Date().toISOString();
+  await db.transaction('rw', [db.lexicon, db.outbox], async () => {
+    const existing = await db.lexicon.get(key);
+    const entry = {
+      key,
+      categoryId: chosenCategoryId,
+      uses: (existing?.uses ?? 0) + weight,
+      corrections: (existing?.corrections ?? 0) + (corrected ? 1 : 0),
+      updatedAt: now,
+    };
+    await db.lexicon.put(entry);
+    await enqueueRecord('lexicon', key, now, {
+      categoryId: entry.categoryId,
+      uses: entry.uses,
+      corrections: entry.corrections,
+    });
   });
+  void requestSync();
 }

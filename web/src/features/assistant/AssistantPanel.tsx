@@ -8,6 +8,8 @@ import { isSpeechInputSupported, listenOnce, speak } from '../../lib/assistant/s
 import { assistOnline } from '../../lib/ai';
 import { logout } from '../../lib/auth';
 import { apiUrlConfigured } from '../../lib/sync/api';
+import { enqueueRecord } from '../../lib/sync/records';
+import { requestSync } from '../../lib/sync/engine';
 import { createTransaction, learnFromChoice, restoreTransaction, softDeleteTransaction } from '../../lib/transactions';
 import { Icon } from '../../ui/Icon';
 import { useToast } from '../../ui/Toast';
@@ -79,8 +81,15 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     logEnd.current?.scrollIntoView?.({ block: 'end' });
   }, [lines.length, busy]);
 
+  // Message immuable, identifié par un uid commun à tous les appareils du compte : envoyé avec la date de création.
   async function append(role: AssistantMessage['role'], text: string) {
-    await db.assistantMessages.add({ conversation, role, text, createdAt: new Date().toISOString() });
+    const createdAt = new Date().toISOString();
+    const uid = crypto.randomUUID();
+    await db.transaction('rw', [db.assistantMessages, db.outbox], async () => {
+      await db.assistantMessages.add({ uid, conversation, role, text, createdAt });
+      await enqueueRecord('assistantMessage', uid, createdAt, { uid, conversation, role, text, createdAt });
+    });
+    void requestSync();
   }
 
   async function reply(text: string, next: string[]) {

@@ -36,6 +36,18 @@ export function App() {
   );
 }
 
+// Recharge l'application : cherche d'abord une nouvelle version du service worker. Rien n'est effacé :
+// les données locales sont dans IndexedDB, et la file d'envoi reste en attente jusqu'à la prochaine synchronisation.
+async function reloadApp(): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    await registration?.update();
+  } catch {
+    // Pas de service worker disponible (développement) : le rechargement seul suffit.
+  }
+  window.location.reload();
+}
+
 function Shell() {
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const transactions = useLiveQuery(() => db.transactions.toArray(), [], undefined);
@@ -98,6 +110,9 @@ function Shell() {
       >
         <Icon name="mic" size={20} />
       </button>
+      <button type="button" className="reload-button" aria-label="Recharger l'application" title="Recharger" onClick={() => void reloadApp()}>
+        <Icon name="refresh" size={20} />
+      </button>
 
       <main className="screen">
         <Routes>
@@ -127,8 +142,9 @@ function Shell() {
       >
         {sheet.open && (
           <>
-            {!sheet.transaction && (
-              <SpaceChooser value={sheet.space ?? 'personnel'} onChange={(space) => setSheet({ open: true, space })} />
+            {/* Sélecteur d'espace seulement depuis l'accueil personnel : ailleurs, l'espace est celui de l'écran (pas de doublon). */}
+            {!sheet.transaction && (sheet.space ?? 'personnel') === 'personnel' && (
+              <SpaceChooser value="personnel" onChange={(space) => setSheet({ open: true, space })} />
             )}
             <ExpenseForm
               key={sheet.transaction?.id ?? `new-${sheet.space ?? 'personnel'}`}

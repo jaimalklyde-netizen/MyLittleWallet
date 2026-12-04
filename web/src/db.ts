@@ -164,7 +164,7 @@ export interface MashiaWithdrawal {
 export interface OutboxEvent {
   seq?: number;
   id: string;
-  entity: 'transaction' | 'budget' | 'email' | 'mashia';
+  entity: 'transaction' | 'budget' | 'email' | 'mashia' | 'record';
   operation: 'create' | 'update' | 'delete' | 'upsert' | 'send';
   payload: Record<string, unknown>;
   createdAt: string;
@@ -177,12 +177,16 @@ export interface LexiconEntry {
   categoryId: string;
   uses: number;
   corrections: number;
+  /** Dernière modification (ISO) : la version la plus récente gagne à la synchronisation. */
+  updatedAt?: string;
 }
 
 export interface Budget {
   id: string;
   categoryId?: string;
   amount: number;
+  /** Dernière modification (ISO) : une suppression distante plus récente que cette version la retire. */
+  updatedAt?: string;
 }
 
 /** Alerte de budget : une par budget, par mois, par seuil et par franchissement (id déterministe, voir lib/budgets.ts). */
@@ -208,18 +212,23 @@ export interface AlertState {
   /** Clé : budget, mois et seuil. */
   key: string;
   above: boolean;
+  updatedAt?: string;
 }
 
 /** Message de la conversation avec l'assistant (historique copiable et écoutable). */
 export interface AssistantMessage {
   seq?: number;
+  /** Identifiant stable, commun à tous les appareils du compte (absent sur les messages antérieurs à la version 4). */
+  uid?: string;
   conversation: string;
   role: 'user' | 'assistant';
   text: string;
   createdAt: string;
 }
 
-class MyLittleWalletDB extends Dexie {
+// Schéma local. Règle : une nouvelle version n'efface jamais de données ; elle ajoute des champs ou des index,
+// et ses fonctions de mise à niveau ne suppriment que ce qu'elles remplacent à l'identique.
+export class MyLittleWalletDB extends Dexie {
   profile!: EntityTable<Profile, 'id'>;
   categories!: EntityTable<Category, 'id'>;
   transactions!: EntityTable<Transaction, 'id'>;
@@ -267,6 +276,19 @@ class MyLittleWalletDB extends Dexie {
           .toCollection()
           .modify((category: Category) => {
             if (!category.space) category.space = 'personnel';
+          });
+      });
+    // Copies par compte : identifiant stable des messages de l'assistant (index « uid »). Rien n'est supprimé.
+    this.version(4)
+      .stores({
+        assistantMessages: '++seq, conversation, createdAt, uid',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('assistantMessages')
+          .toCollection()
+          .modify((message: AssistantMessage) => {
+            if (!message.uid) message.uid = crypto.randomUUID();
           });
       });
   }

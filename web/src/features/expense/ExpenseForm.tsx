@@ -183,7 +183,8 @@ export function ExpenseForm({
   }
 
   return (
-    <div className="form">
+    <div className={space === 'personnel' ? 'form' : 'form form-compact'}>
+      <div className="form-body">
       <div className="segmented segmented-two" role="group" aria-label="Type de mouvement">
         <button type="button" aria-pressed={type === 'depense'} onClick={() => { setType('depense'); setChosenCategory(undefined); }}>
           {info.outLabel}
@@ -247,6 +248,9 @@ export function ExpenseForm({
         ))}
       </div>
 
+      {/* Options secondaires : ouvertes pour le personnel (inchangé) et en modification ; repliées pour les autres espaces. */}
+      <details className="more-options" open={space === 'personnel' || editing}>
+        <summary>Plus d’options</summary>
       <label className="field">
         <span>Autre catégorie</span>
         <select value={effectiveCategory ?? ''} onChange={(e) => setChosenCategory(e.target.value)}>
@@ -310,9 +314,12 @@ export function ExpenseForm({
         )}
       </div>
 
-      {transaction && <ReceiptPanel transactionId={transaction.id} />}
+      </details>
 
-      <div className="actions">
+      {transaction && <ReceiptPanel transactionId={transaction.id} />}
+      </div>
+
+      <div className="form-footer">
         <button type="button" className="btn-primary" disabled={!canSave} onClick={() => void save(false)}>
           {editing ? 'Enregistrer les modifications' : 'Enregistrer'}
         </button>
