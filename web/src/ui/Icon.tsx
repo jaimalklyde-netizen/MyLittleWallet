@@ -16,7 +16,8 @@ export type IconName =
   | 'copy'
   | 'speaker'
   | 'history'
-  | 'chat';
+  | 'chat'
+  | 'back';
 
 const PATHS: Record<IconName, string[]> = {
   ai: ['M10 4l1.5 4.5L16 10l-4.5 1.5L10 16l-1.5-4.5L4 10l4.5-1.5z', 'M17.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z'],
@@ -28,6 +29,7 @@ const PATHS: Record<IconName, string[]> = {
   backspace: ['M20 6H9l-5 6 5 6h11a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z', 'M13 10l4 4', 'M17 10l-4 4'],
   trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13'],
   chevron: ['M9 5l7 7-7 7'],
+  back: ['M15 5l-7 7 7 7'],
   home: ['M3 10.5 12 3.5l9 7V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z'],
   list: ['M8 6h12', 'M8 12h12', 'M8 18h12', 'M4 6h.01', 'M4 12h.01', 'M4 18h.01'],
   briefcase: ['M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z', 'M9 8V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2'],

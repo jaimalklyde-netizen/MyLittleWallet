@@ -1,8 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { db, type OperationSpace, type Transaction } from '../../db';
 import { localDate } from '../../format';
-import { clearPendingDraft, peekPendingDraft } from '../../lib/draftStore';
 import {
   learnFromChoice,
   createTransaction,
@@ -54,21 +53,24 @@ export function ExpenseForm({
   const history = useLiveQuery(() => db.transactions.toArray(), [], []);
   const lexicon = useLiveQuery(() => db.lexicon.toArray(), [], []);
 
-  // Brouillon de l'assistant (à corriger) : lu une fois au montage, puis oublié.
-  const [draft] = useState(() => (transaction ? null : peekPendingDraft()));
-  useEffect(() => {
-    clearPendingDraft();
-  }, []);
   const [type, setType] = useState<'depense' | 'entree'>(
-    transaction ? (transaction.type === 'entree' ? 'entree' : 'depense') : draft ? draft.type : defaultKindOf(space),
+    transaction ? (transaction.type === 'entree' ? 'entree' : 'depense') : defaultKindOf(space),
   );
-  const [digits, setDigits] = useState(transaction ? String(transaction.amount) : draft ? String(draft.amount) : '');
-  const [motif, setMotif] = useState(transaction?.motif ?? draft?.motif ?? '');
-  const [chosenCategory, setChosenCategory] = useState<string | undefined>(transaction?.categoryId ?? draft?.categoryId);
+  const [digits, setDigits] = useState(transaction ? String(transaction.amount) : '');
+  const [motif, setMotif] = useState(transaction?.motif ?? '');
+  const [chosenCategory, setChosenCategory] = useState<string | undefined>(transaction?.categoryId);
   const [chosenPayment, setChosenPayment] = useState<string | undefined>(transaction?.paymentMode);
-  const [date, setDate] = useState(transaction?.date ?? draft?.date ?? localDate());
+  const [date, setDate] = useState(transaction?.date ?? localDate());
   const [confirmedSmall, setConfirmedSmall] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Changer d'espace dans la feuille ne change que le type et la catégorie : montant et motif sont gardés.
+  const firstSpace = useRef(space);
+  useEffect(() => {
+    if (firstSpace.current === space) return;
+    firstSpace.current = space;
+    setType(defaultKindOf(space));
+    setChosenCategory(undefined);
+  }, [space]);
   // Deux étapes tenant dans l'écran : l'essentiel, puis les options secondaires (bouton Retour pour revenir).
   const [step, setStep] = useState<'main' | 'options'>('main');
   // Position : celle déjà enregistrée (modification), ou celle captée avant l'enregistrement (création).
@@ -238,7 +240,8 @@ export function ExpenseForm({
 
       {motifChoices.length > 0 && (
         <div className="chips" role="group" aria-label="Motifs proposés">
-          {motifChoices.map((choice) => (
+          {/* Hors personnel, deux suggestions au plus, sur une seule ligne : la saisie principale tient sans défilement sur 360 × 740. */}
+          {(space === 'personnel' ? motifChoices : motifChoices.slice(0, 2)).map((choice) => (
             <button key={choice} type="button" className="chip" aria-pressed={motif === choice} onClick={() => setMotif(choice)}>
               {choice}
             </button>

@@ -9,7 +9,6 @@ import { AssistantPanel } from './features/assistant/AssistantPanel';
 import { GuidedTour } from './features/tour/GuidedTour';
 import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
-import { DRAFT_EVENT, peekPendingDraft } from './lib/draftStore';
 import { alertMessage } from './lib/budgets';
 import { sendAlertPush } from './lib/push';
 import { notify } from './lib/notify';
@@ -92,12 +91,6 @@ function Shell() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const closeSheet = useCallback(() => setSheet({ open: false }), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
-  // L'assistant prépare une saisie à corriger : la feuille s'ouvre dans l'espace compris.
-  useEffect(() => {
-    const openDraft = () => setSheet({ open: true, space: peekPendingDraft()?.space ?? 'personnel' });
-    window.addEventListener(DRAFT_EVENT, openDraft);
-    return () => window.removeEventListener(DRAFT_EVENT, openDraft);
-  }, []);
   const openEdit = useCallback((transaction: Transaction) => setSheet({ open: true, transaction }), []);
 
   // Tableau de bord administrateur : hors connexion de l'application, il n'ouvre aucune session sur cet appareil.
@@ -150,12 +143,14 @@ function Shell() {
       >
         {sheet.open && (
           <>
-            {/* Sélecteur d'espace seulement depuis l'accueil personnel : ailleurs, l'espace est celui de l'écran (pas de doublon). */}
-            {!sheet.transaction && (sheet.space ?? 'personnel') === 'personnel' && (
-              <SpaceChooser value="personnel" onChange={(space) => setSheet({ open: true, space })} />
+            {/* Sélecteur d'espace toujours visible en haut (collé pendant le défilement) : changer d'espace ne change que le bas. */}
+            {!sheet.transaction && (
+              <div className="sheet-sticky">
+                <SpaceChooser value={sheet.space ?? 'personnel'} onChange={(space) => setSheet({ open: true, space })} />
+              </div>
             )}
             <ExpenseForm
-              key={sheet.transaction?.id ?? `new-${sheet.space ?? 'personnel'}`}
+              key={sheet.transaction?.id ?? 'new'}
               transaction={sheet.transaction}
               space={sheet.space}
               onDone={closeSheet}

@@ -14,7 +14,7 @@ function context(overrides: Partial<EngineContext> = {}): EngineContext {
     transactions: [],
     lexicon: [],
     typicalAmounts: {},
-    autoSave: false,
+    term: 'ma chérie',
     ...overrides,
   };
 }
@@ -22,8 +22,8 @@ function context(overrides: Partial<EngineContext> = {}): EngineContext {
 describe('ajout par phrase', () => {
   it('résume la dépense et demande la validation, sans rien enregistrer', () => {
     const out = respond('ajoute une dépense de vingt-cinq mille pour le riz', IDLE, context());
-    expect(out.reply).toBe(`C'est bien ça, ma chérie ? 🤔 ${formatGNF(25000)}, riz, Nourriture. Dis « oui » pour enregistrer 💛, ou « modifie » pour corriger ✏️`);
-    expect(out.options).toEqual(['Oui', 'Modifier']);
+    expect(out.reply).toBe(`C'est bien ça, ma chérie ? 🤔 ${formatGNF(25000)}, riz, Nourriture.`);
+    expect(out.options).toEqual(['Confirmer', 'Annuler']);
     expect(out.action).toBeUndefined();
     expect(out.pending.kind).toBe('validate');
   });
@@ -46,22 +46,23 @@ describe('ajout par phrase', () => {
     expect(out.pending.kind).toBe('idle');
   });
 
-  it('sur « non », ouvre le formulaire pré-rempli, sans enregistrer', () => {
+  it('sur « Annuler », n’enregistre rien et demande ce qu’il faut préciser', () => {
     const first = respond('25 000 pour le riz', IDLE, context());
-    const out = respond('non', first.pending, context());
-    expect(out.action?.type).toBe('prefill');
+    const out = respond('Annuler', first.pending, context());
+    expect(out.action).toBeUndefined();
+    expect(out.reply).toContain("Qu'est-ce que je dois mieux comprendre");
     expect(out.pending.kind).toBe('idle');
   });
 
-  it('enregistre directement quand le réglage est activé', () => {
-    const out = respond('25 000 pour le riz', IDLE, context({ autoSave: true }));
-    expect(out.action?.type).toBe('save');
-    expect(out.pending.kind).toBe('idle');
+  it('n’enregistre jamais sans confirmation, même avec une ancienne préférence', () => {
+    const out = respond('25 000 pour le riz', IDLE, context());
+    expect(out.action).toBeUndefined();
+    expect(out.pending.kind).toBe('validate');
   });
 
   it('reconnaît une entrée avec le libellé de la catégorie quand le motif manque', () => {
     const out = respond("j'ai reçu cinq cent mille de salaire", IDLE, context());
-    expect(out.reply).toBe(`C'est bien ça, ma chérie ? 🤔 Entrée : ${formatGNF(500000)}, salaire, Salaire. Dis « oui » pour enregistrer 💛, ou « modifie » pour corriger ✏️`);
+    expect(out.reply).toBe(`C'est bien ça, ma chérie ? 🤔 Entrée : ${formatGNF(500000)}, salaire, Salaire.`);
   });
 });
 
@@ -86,7 +87,7 @@ describe('montants incomplets ou petits', () => {
     const asked = respond('dix', IDLE, context());
     const chosen = respond(formatGNF(10000), asked.pending, context());
     expect(chosen.reply).toContain(formatGNF(10000));
-    expect(chosen.reply).toContain('Dis « oui »');
+    expect(chosen.reply).toContain("C'est bien ça");
   });
 
   it('valide le montant choisi dans la question', () => {

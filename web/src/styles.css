@@ -306,7 +306,7 @@ html:has(.sheet[open]) {
   inset: auto 0 0 0;
   width: 100%;
   max-width: 100%;
-  max-height: 88dvh;
+  max-height: min(92dvh, calc(var(--app-vh, 100dvh) - 12px));
   margin: 0;
   border: 0;
   overflow: hidden;
@@ -328,6 +328,26 @@ html:has(.sheet[open]) {
 .sheet-handle,
 .sheet-title {
   flex: none;
+}
+
+/* Poignée et titre : glisser vers le bas ferme la feuille (voir ui/Sheet.tsx). */
+.sheet-grab {
+  flex: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet-grab:active {
+  cursor: grabbing;
+}
+
+/* Bloc du haut de la feuille (choix d'espace) : reste visible quand le reste défile ou que le clavier s'ouvre. */
+.sheet-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--card);
+  padding-bottom: 8px;
 }
 
 /* Corps de la feuille : seul ce bloc défile ; le pied de formulaire reste visible en bas. */
@@ -623,13 +643,6 @@ a.row-button {
 }
 
 .chips-scroll {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-/* Dans une feuille, les choix passent à la ligne au lieu de glisser horizontalement. */
-.sheet .chips-scroll {
   flex-wrap: wrap;
   overflow-x: visible;
 }
@@ -737,9 +750,27 @@ a.row-button {
 
 .actions {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   margin-top: 6px;
+}
+
+.actions > button,
+.actions > a {
+  flex: 0 1 auto;
+  width: auto;
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 15px;
+}
+
+.actions > .btn-primary {
+  flex: 1 1 auto;
+}
+
+.sheet-content .actions {
+  margin-bottom: 8px;
 }
 
 /* Formulaire dans la feuille : corps défilant, pied fixe (hors de la zone qui défile). */
@@ -763,7 +794,7 @@ a.row-button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 0 calc(12px + env(safe-area-inset-bottom));
+  padding: 12px 0 calc(20px + env(safe-area-inset-bottom));
   background: var(--card);
   border-top: 1px solid var(--sep);
 }
@@ -1262,9 +1293,10 @@ a.row-button {
 }
 .space-track {
   display: flex;
-  overflow-x: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
   scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
+  overscroll-behavior-x: none;
   scrollbar-width: none;
   border-radius: 16px;
 }
@@ -1393,12 +1425,6 @@ a.chip {
 }
 
 /* Bébé Klyde : actions rapides, confirmation de déconnexion, outils par message, écoute animée. */
-.assistant-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
-}
 .assistant-confirm {
   padding: 12px;
   margin-bottom: 10px;
@@ -1679,11 +1705,20 @@ a.chip {
   }
 
   .sheet .sheet-title {
-    margin-bottom: 8px;
+    margin-bottom: 4px;
+    font-size: 18px;
+  }
+
+  .sheet .sheet-handle {
+    margin-bottom: 6px;
+  }
+
+  .sheet .sheet-sticky {
+    padding-bottom: 4px;
   }
 
   .sheet .chips-scroll {
-    margin-bottom: 8px;
+    margin-bottom: 4px;
   }
 
   .sheet .chips-scroll .chip {
@@ -1694,4 +1729,64 @@ a.chip {
   .step-head {
     margin-bottom: 6px;
   }
+}
+
+/* Assistant : icônes en haut, carte de confirmation sous le message, suggestions compactes en fin de réponse. */
+.assistant-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.confirm-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sep);
+}
+
+.confirm-card > button {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+
+.assistant-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 8px;
+}
+
+.chip-small {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+/* Rappel quotidien : ce qui manque pour une utilisation complète. */
+.reminder-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  background: var(--fill);
+}
+
+.reminder-card p {
+  margin: 0;
+  font-size: 15px;
+}
+
+/* Machia : boutons d'action compacts, côte à côte. */
+.actions.actions-row > button {
+  flex: 0 0 auto;
 }

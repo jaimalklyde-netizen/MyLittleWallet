@@ -3,6 +3,12 @@ import { useEffect, useId, useRef, type PointerEvent as ReactPointerEvent, type 
 // Feuille du bas : un <dialog> modal natif. Le navigateur gère le focus (entrée dans la feuille, retour au
 // déclencheur à la fermeture), rend la page inerte et ferme sur Échap ou le geste retour. Un appui hors de la
 // feuille la ferme aussi ; il est mesuré par position, car le fond n'est pas une cible d'événement fiable partout.
+// Glisser la poignée (ou le titre) vers le bas ferme la feuille ; relâcher trop tôt la ramène en place.
+
+const DISMISS_DISTANCE = 96;
+const DISMISS_SPEED = 0.6; // px par ms
+const SETTLE = 'transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+
 export function Sheet({
   open,
   title,
@@ -20,6 +26,8 @@ export function Sheet({
   // Fermeture déjà signalée au parent (par l'état ou par un appui extérieur) : l'événement close qui suit est ignoré.
   const closeReported = useRef(false);
   const pressedOutside = useRef(false);
+  // Geste de glissement en cours : point de départ, dernier point et vitesse.
+  const drag = useRef<{ id: number; startY: number; lastY: number; lastT: number; speed: number; offset: number } | null>(null);
 
   useEffect(() => {
     const dialog = element.current;
@@ -34,6 +42,22 @@ export function Sheet({
     }
   }, [open]);
 
+  // Clavier virtuel : la hauteur utile est celle de la zone visible, pour que la feuille reste au-dessus du clavier.
+  useEffect(() => {
+    if (!open) return;
+    const viewport = window.visualViewport;
+    const root = document.documentElement;
+    const update = () => {
+      root.style.setProperty('--app-vh', `${Math.round(viewport?.height ?? window.innerHeight)}px`);
+    };
+    update();
+    viewport?.addEventListener('resize', update);
+    return () => {
+      viewport?.removeEventListener('resize', update);
+      root.style.removeProperty('--app-vh');
+    };
+  }, [open]);
+
   // Échap ou geste retour : l'état du parent suit la fermeture.
   function handleClose() {
     if (closeReported.current) {
@@ -46,6 +70,55 @@ export function Sheet({
   function isOutside(event: ReactPointerEvent<HTMLDialogElement>): boolean {
     const box = event.currentTarget.getBoundingClientRect();
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+  }
+
+  function setOffset(dialog: HTMLDialogElement, offset: number, animated: boolean) {
+    dialog.style.transition = animated ? SETTLE : 'none';
+    dialog.style.transform = offset === 0 ? '' : `translateY(${offset}px)`;
+  }
+
+  function grabStart(event: ReactPointerEvent<HTMLDivElement>) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, lastT: event.timeStamp, speed: 0, offset: 0 };
+  }
+
+  function grabMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const current = drag.current;
+    const dialog = element.current;
+    if (!current || !dialog || current.id !== event.pointerId) return;
+    const raw = event.clientY - current.startY;
+    // Vers le haut, la feuille résiste : elle ne monte pas au-delà de sa place.
+    const offset = raw < 0 ? raw * 0.2 : raw;
+    const elapsed = Math.max(1, event.timeStamp - current.lastT);
+    current.speed = (event.clientY - current.lastY) / elapsed;
+    current.lastY = event.clientY;
+    current.lastT = event.timeStamp;
+    current.offset = offset;
+    setOffset(dialog, offset, false);
+  }
+
+  function grabEnd(event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const current = drag.current;
+    const dialog = element.current;
+    drag.current = null;
+    if (!current || !dialog || current.id !== event.pointerId) return;
+    const dismiss = !cancelled && (current.offset > DISMISS_DISTANCE || (current.offset > 24 && current.speed > DISMISS_SPEED));
+    if (!dismiss) {
+      setOffset(dialog, 0, true);
+      return;
+    }
+    // Fermeture : la feuille descend jusqu'en bas, puis le parent est prévenu.
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setOffset(dialog, dialog.offsetHeight + 24, !reduced);
+    const finish = () => {
+      closeReported.current = true;
+      dialog.close();
+      dialog.style.transform = '';
+      dialog.style.transition = '';
+      onClose();
+    };
+    if (reduced) finish();
+    else window.setTimeout(finish, 260);
   }
 
   return (
@@ -71,10 +144,18 @@ export function Sheet({
     >
       {open && (
         <>
-          <div className="sheet-handle" aria-hidden="true" />
-          <h2 ref={titleRef} id={titleId} className="sheet-title" tabIndex={-1}>
-            {title}
-          </h2>
+          <div
+            className="sheet-grab"
+            onPointerDown={grabStart}
+            onPointerMove={grabMove}
+            onPointerUp={(event) => grabEnd(event, false)}
+            onPointerCancel={(event) => grabEnd(event, true)}
+          >
+            <div className="sheet-handle" aria-hidden="true" />
+            <h2 ref={titleRef} id={titleId} className="sheet-title" tabIndex={-1}>
+              {title}
+            </h2>
+          </div>
           {/* Seul ce bloc défile : l'en-tête et un éventuel pied de formulaire restent en place. */}
           <div className="sheet-content">{children}</div>
         </>

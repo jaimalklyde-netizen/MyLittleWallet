@@ -135,7 +135,7 @@ export function Mashia() {
         <p className="muted small">Créances clients : {formatGNF(summary.receivables)}</p>
       </section>
 
-      <div className="actions">
+      <div className="actions actions-row">
         <button type="button" className="btn-primary" onClick={() => setSheet({ kind: 'sale' })}>
           Vente
         </button>

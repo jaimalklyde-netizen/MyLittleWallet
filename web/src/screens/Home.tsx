@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { db, type Budget, type OperationSpace, type Transaction } from '../db';
 import { currentMonth, formatDayLabel, formatGNF, localDate } from '../format';
@@ -31,6 +32,46 @@ function BudgetGauge({ ratio, label }: { ratio: number; label: string }) {
     >
       <span style={{ width: `${width}%` }} />
     </div>
+  );
+}
+
+// Rappel quotidien : ce qui manque pour une utilisation complète (localisation, alertes, notifications push).
+// Affiché au plus une fois toutes les 24 heures ; il se referme d'un appui et réapparaît le lendemain tant qu'il manque quelque chose.
+const SETUP_REMINDER_KEY = 'mlw-setup-reminder-at';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function MissingSetupReminder({ missing }: { missing: string[] }) {
+  const [due, setDue] = useState(() => {
+    try {
+      const last = Number(localStorage.getItem(SETUP_REMINDER_KEY) ?? 0);
+      return Date.now() - last >= DAY_MS;
+    } catch {
+      return true;
+    }
+  });
+  if (missing.length === 0 || !due) return null;
+  return (
+    <section className="reminder-card" aria-label="Rappel de configuration">
+      <div>
+        <p>
+          Il te manque encore {missing.join(', ')} 💛 Active-les dans <Link to="/reglages">Réglages</Link> pour profiter pleinement de l’application.
+        </p>
+      </div>
+      <button
+        type="button"
+        className="link-button"
+        onClick={() => {
+          try {
+            localStorage.setItem(SETUP_REMINDER_KEY, String(Date.now()));
+          } catch {
+            // Stockage indisponible : le rappel reste fermé pour cette session.
+          }
+          setDue(false);
+        }}
+      >
+        Plus tard
+      </button>
+    </section>
   );
 }
 
@@ -77,7 +118,15 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
 
   return (
     <>
-      <h1 className="title">Accueil</h1>
+      <h1 className="title">{profile?.firstName ? `Bonjour, ${profile.firstName}` : 'Bonjour'}</h1>
+
+      <MissingSetupReminder
+        missing={[
+          ...(profile?.locationConsent ? [] : ['la localisation des opérations']),
+          ...(profile?.alertPercent === undefined ? ['les alertes de dépenses'] : []),
+          ...(profile?.pushEnabled ? [] : ['les notifications push']),
+        ]}
+      />
 
       <SpacePager active={space} transactions={all} onSelect={selectSpace} />
       <SyncPill />

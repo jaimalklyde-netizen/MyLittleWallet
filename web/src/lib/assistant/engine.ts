@@ -8,8 +8,8 @@ import { findAmount, tokenize } from './numbers';
 import { parseUtterance, type Intent, type Period, type Sense } from './parse';
 
 // Moteur de dialogue de l'assistant : fonction pure. L'interface exécute les actions renvoyées.
-// Règles : rien n'est enregistré sans « oui » (sauf réglage « enregistrer directement »). Jamais de devinette silencieuse.
-// Ton : tutoiement, « ma chérie », quelques emojis.
+// Règles : rien n'est enregistré sans confirmation explicite (« Confirmer » ou « oui »). Jamais de devinette silencieuse.
+// Ton : tutoiement, formule d'adresse tournante (ctx.term), quelques emojis.
 
 export interface Draft {
   type: Sense;
@@ -36,7 +36,8 @@ export interface EngineContext {
   transactions: Transaction[];
   lexicon: LexiconEntry[];
   typicalAmounts: Record<string, number>;
-  autoSave: boolean;
+  /** Formule d'adresse de cette réponse : « ma chérie », « Titi », « love » ou « mon chaton ». */
+  term: string;
 }
 
 export interface Entry {
@@ -54,9 +55,7 @@ export interface Entry {
 export type Action =
   | { type: 'save'; entry: Entry }
   | { type: 'delete'; transactionId: string }
-  | { type: 'navigate'; route: string }
-  /** Ouvre le formulaire de saisie, pré-rempli avec ce que l'assistant a compris, pour correction. */
-  | { type: 'prefill'; route: string; entry: Entry };
+  | { type: 'navigate'; route: string };
 
 export interface Outcome {
   pending: Pending;
@@ -66,7 +65,7 @@ export interface Outcome {
 }
 
 // Réponse du moteur local quand il ne comprend pas : c'est le signal du repli vers l'assistant en ligne.
-export const NOT_UNDERSTOOD = "Je n'ai pas compris, ma chérie 🤔 Essaie par exemple :";
+export const NOT_UNDERSTOOD = "Je n'ai pas compris 🤔 Essaie par exemple :";
 
 export const EXAMPLES = [
   'ajoute une dépense de 25 000 pour le riz',
@@ -91,10 +90,6 @@ function decide(tokens: string[]): 'yes' | 'no' | undefined {
 function shiftDate(date: string, days: number): string {
   const [year, month, day] = date.split('-').map(Number);
   return localDate(new Date(year, month - 1, day + days));
-}
-
-function spaceRoute(space: OperationSpace): string {
-  return space === 'personnel' ? '/' : `/?espace=${space}`;
 }
 
 function chooseCategory(draft: Draft, ctx: EngineContext): { categoryId?: string; categoryName: string } {
@@ -152,13 +147,13 @@ function saveOutcome(draft: Draft, amount: number, ctx: EngineContext, reply: st
 // Montant connu : confirmation si petit, doublon, puis validation (ou enregistrement direct).
 function finishDraft(draft: Draft, ctx: EngineContext, skipSmallCheck = false): Outcome {
   if (draft.amount === undefined) {
-    return { pending: { kind: 'amount', draft }, reply: 'Quel est le montant, ma chérie ? 💰', options: [] };
+    return { pending: { kind: 'amount', draft }, reply: `Quel est le montant, ${ctx.term} ? 💰`, options: [] };
   }
   const amount = draft.amount;
   if (amount <= 0) {
     return {
       pending: { kind: 'amount', draft: { ...draft, amount: undefined } },
-      reply: 'Le montant doit être supérieur à 0, ma chérie. Quel est le montant ? 💰',
+      reply: `Le montant doit être supérieur à 0, ${ctx.term}. Quel est le montant ? 💰`,
       options: [],
     };
   }
@@ -174,17 +169,15 @@ function finishDraft(draft: Draft, ctx: EngineContext, skipSmallCheck = false): 
     return {
       pending: { kind: 'duplicate', draft },
       reply: "Une opération identique vient d'être enregistrée à cette minute. On l'enregistre quand même ? 🤔",
-      options: ['Oui', 'Non'],
+      options: ['Confirmer', 'Annuler'],
     };
   }
+  // Jamais d'enregistrement direct : une confirmation est toujours demandée.
   const { categoryName } = chooseCategory(draft, ctx);
-  if (ctx.autoSave) {
-    return saveOutcome(draft, amount, ctx, `Enregistré ✅ : ${summary(draft, amount, categoryName, ctx)}.`);
-  }
   return {
     pending: { kind: 'validate', draft },
-    reply: `C'est bien ça, ma chérie ? 🤔 ${summary(draft, amount, categoryName, ctx)}. Dis « oui » pour enregistrer 💛, ou « modifie » pour corriger ✏️`,
-    options: ['Oui', 'Modifier'],
+    reply: `C'est bien ça, ${ctx.term} ? 🤔 ${summary(draft, amount, categoryName, ctx)}.`,
+    options: ['Confirmer', 'Annuler'],
   };
 }
 
@@ -237,12 +230,12 @@ function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
       };
     case 'delete-last': {
       const last = lastExpense(ctx.transactions);
-      if (!last) return { pending: IDLE, reply: "Il n'y a aucune dépense à supprimer, ma chérie. 🤷", options: [] };
+      if (!last) return { pending: IDLE, reply: `Il n'y a aucune dépense à supprimer, ${ctx.term}. 🤷`, options: [] };
       const name = last.motif || 'dépense';
       return {
         pending: { kind: 'delete', transactionId: last.id },
         reply: `Je supprime « ${name}, ${formatGNF(last.amount)} » du ${formatDayLabel(last.date)} ? 🗑️`,
-        options: ['Oui', 'Non'],
+        options: ['Confirmer', 'Annuler'],
       };
     }
     case 'unknown':
@@ -253,51 +246,45 @@ function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
 export function respond(text: string, pending: Pending, ctx: EngineContext): Outcome {
   const tokens = tokenize(text);
   const choice = decide(tokens);
+  const term = ctx.term;
+  // Annulation : rien n'est enregistré, et l'assistant demande ce qu'il doit mieux comprendre.
+  const clarify = `D'accord, ${term}, rien n'est enregistré 💛 Qu'est-ce que je dois mieux comprendre ? Précise le montant, le motif ou l'espace (personnel, investissement, épargne ou dette).`;
 
   switch (pending.kind) {
     case 'idle':
       return fromIntent(parseUtterance(text), ctx);
 
     case 'amount': {
-      if (choice === 'no') return { pending: IDLE, reply: "D'accord, ma chérie, rien n'est enregistré 💛", options: [] };
+      if (choice === 'no') return { pending: IDLE, reply: clarify, options: [] };
       const found = findAmount(tokens);
       if (!found) {
-        return { pending, reply: "Je n'ai pas trouvé de montant. Quel est le montant, ma chérie ? 💰", options: [] };
+        return { pending, reply: `Je n'ai pas trouvé de montant. Quel est le montant, ${term} ? 💰`, options: [] };
       }
       return finishDraft({ ...pending.draft, amount: found.value }, ctx);
     }
 
     case 'small': {
-      if (choice === 'no') return { pending: IDLE, reply: "D'accord, ma chérie, rien n'est enregistré 💛", options: [] };
+      if (choice === 'no') return { pending: IDLE, reply: clarify, options: [] };
       const found = findAmount(tokens);
       if (found && (found.value === pending.big || found.value === pending.small)) {
         return finishDraft({ ...pending.draft, amount: found.value }, ctx, true);
       }
       return {
         pending,
-        reply: `Choisis ${formatGNF(pending.big)} ou ${formatGNF(pending.small)}, ma chérie. 🤔`,
+        reply: `Choisis ${formatGNF(pending.big)} ou ${formatGNF(pending.small)}, ${term}. 🤔`,
         options: [formatGNF(pending.big), formatGNF(pending.small), 'Annuler'],
       };
     }
 
     case 'validate': {
-      if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, 'Enregistré ✅ Merci, ma chérie 💛');
-      if (choice === 'no') {
-        // Pas de validation : le formulaire s'ouvre avec ce que j'ai compris, pour que tu corriges.
-        const amount = pending.draft.amount ?? 0;
-        return {
-          pending: IDLE,
-          reply: "D'accord, ma chérie ✏️ J'ouvre le formulaire avec ce que j'ai compris. Tu corriges, puis tu enregistres.",
-          options: [],
-          action: { type: 'prefill', route: spaceRoute(pending.draft.space), entry: entryOf(pending.draft, amount, ctx) },
-        };
-      }
-      return { pending, reply: 'Dis « oui » pour enregistrer 💛, ou « modifie » pour corriger ✏️', options: ['Oui', 'Modifier'] };
+      if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, `Enregistré ✅ Merci, ${term} 💛`);
+      if (choice === 'no') return { pending: IDLE, reply: clarify, options: [] };
+      return { pending, reply: `Tu confirmes, ${term} ? 💛`, options: ['Confirmer', 'Annuler'] };
     }
 
     case 'duplicate': {
       if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, 'Enregistré ✅');
-      return { pending: IDLE, reply: "D'accord, ma chérie, rien n'est enregistré 💛", options: [] };
+      return { pending: IDLE, reply: clarify, options: [] };
     }
 
     case 'delete': {
@@ -309,7 +296,7 @@ export function respond(text: string, pending: Pending, ctx: EngineContext): Out
           action: { type: 'delete', transactionId: pending.transactionId },
         };
       }
-      return { pending: IDLE, reply: "D'accord, ma chérie, rien n'est supprimé 💛", options: [] };
+      return { pending: IDLE, reply: `D'accord, ${term}, rien n'est supprimé 💛`, options: [] };
     }
   }
 }

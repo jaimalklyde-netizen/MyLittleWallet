@@ -5,9 +5,9 @@ import { db, type AssistantMessage } from '../../db';
 import { localDate } from '../../format';
 import { EXAMPLES, NOT_UNDERSTOOD, respond, type Action, type EngineContext, type Pending } from '../../lib/assistant/engine';
 import { isSpeechInputSupported, isSpeechOutputSupported, listenOnce, speak } from '../../lib/assistant/speech';
+import { termAt } from '../../lib/assistant/terms';
 import { assistOnline } from '../../lib/ai';
 import { logout } from '../../lib/auth';
-import { setPendingDraft } from '../../lib/draftStore';
 import { apiUrlConfigured } from '../../lib/sync/api';
 import { enqueueRecord } from '../../lib/sync/records';
 import { requestSync } from '../../lib/sync/engine';
@@ -16,17 +16,27 @@ import { Icon } from '../../ui/Icon';
 import { useToast } from '../../ui/Toast';
 
 // Assistant Bébé Klyde : conversation écrite et vocale, avec plusieurs conversations.
-// Ton : tutoiement, « ma chérie », quelques emojis. Les réponses et les actions viennent du moteur local ;
-// l'IA en ligne n'intervient qu'en repli. Rien n'est enregistré sans « oui ».
+// Ton : tutoiement, formule d'adresse tournante (« ma chérie », « Titi », « love », « mon chaton »), quelques emojis.
+// Les réponses et les actions viennent du moteur local ; l'IA en ligne n'intervient qu'en repli.
+// Rien n'est enregistré sans confirmation : la carte « Confirmer / Annuler » sous le message.
 
 const CONVERSATION_KEY = 'mlw-assistant-conversation';
-const GREETING = 'Bonjour, ma chérie 💛 Dis-moi ou écris une dépense, une entrée, un versement ou un prêt, ou demande-moi ton solde du mois.';
-const NO_VOICE = 'Reconnaissance vocale indisponible sur cet appareil, ma chérie. Écris-moi plutôt 💛';
-const IA_UNAVAILABLE =
-  "Je n'ai pas l'IA en ligne pour le moment, ma chérie 💛 Mais je peux tout enregistrer avec tes mots. Essaie « 25 000 riz » ou « investis 100 000 dans des actions ».";
-const OFFLINE =
-  "Pas de connexion, ma chérie 📵 L'assistant en ligne n'est pas joignable. Tu peux quand même écrire une saisie simple.";
+const NO_VOICE = 'Reconnaissance vocale indisponible sur cet appareil. Écris-moi plutôt 💛';
 const TITLE_LENGTH = 48;
+const QUICK_ACTIONS = ['📊 Solde du mois', 'Analyse', 'Me déconnecter'] as const;
+type QuickAction = (typeof QUICK_ACTIONS)[number];
+
+function greeting(term: string): string {
+  return `Bonjour, ${term} 💛 Dis-moi ou écris une dépense, une entrée, un versement ou un prêt, ou demande-moi ton solde du mois.`;
+}
+
+function iaUnavailable(term: string): string {
+  return `Je n'ai pas l'IA en ligne pour le moment, ${term} 💛 Mais je peux tout enregistrer avec tes mots. Essaie « 25 000 riz » ou « investis 100 000 dans des actions ».`;
+}
+
+function offline(term: string): string {
+  return `Pas de connexion, ${term} 📵 L'assistant en ligne n'est pas joignable. Tu peux quand même écrire une saisie simple.`;
+}
 
 function clock(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -97,6 +107,11 @@ function shortDate(iso: string): string {
   return new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+// Un état qui attend un « Confirmer » ou un « Annuler » : la carte s'affiche sous le dernier message.
+function awaitsConfirmation(pending: Pending): boolean {
+  return pending.kind === 'validate' || pending.kind === 'duplicate' || pending.kind === 'delete';
+}
+
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -115,7 +130,9 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const everything = useLiveQuery(() => db.assistantMessages.toArray(), [], [] as AssistantMessage[]);
   const conversations = useMemo(() => summarizeConversations(everything), [everything]);
   const lines: AssistantMessage[] =
-    stored.length > 0 ? stored : [{ conversation, role: 'assistant', text: GREETING, createdAt: '' }];
+    stored.length > 0 ? stored : [{ conversation, role: 'assistant', text: greeting(termAt(0)), createdAt: '' }];
+  // Formule d'adresse de la prochaine réponse : elle tourne d'une réponse à l'autre.
+  const term = termAt(stored.length);
 
   const speechAvailable = isSpeechInputSupported();
   const [pending, setPending] = useState<Pending>({ kind: 'idle' });
@@ -169,13 +186,6 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       toast.show({ message: entry.type === 'entree' ? 'Entrée enregistrée ✅' : 'Dépense enregistrée ✅' });
       return;
     }
-    if (action.type === 'prefill') {
-      // Correction demandée : le formulaire s'ouvre avec ce que l'assistant a compris.
-      setPendingDraft(action.entry);
-      navigate(action.route);
-      onClose();
-      return;
-    }
     if (action.type === 'delete') {
       const id = action.transactionId;
       await softDeleteTransaction(id);
@@ -202,7 +212,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       transactions,
       lexicon,
       typicalAmounts: profile?.typicalAmounts ?? {},
-      autoSave: profile?.assistantAutoSave === true,
+      term,
     };
     const outcome = respond(text, pending, context);
     setInput('');
@@ -229,7 +239,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     if (ai.status === 'ok') {
       const result = ai.value;
       if ((result.kind === 'expense' || result.kind === 'income') && result.amount !== undefined && result.amount > 0) {
-        // La réponse de l'IA repasse par le moteur local : confirmation des petits montants, doublons, validation.
+        // La réponse de l'IA repasse par le moteur local : petits montants, doublons, puis confirmation.
         const local = respond(`${result.amount} ${result.motif ?? ''}`.trim(), following, context);
         answer = local.reply;
         next = local.options;
@@ -240,10 +250,10 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         next = [];
       }
     } else if (ai.status === 'indisponible') {
-      answer = IA_UNAVAILABLE;
+      answer = iaUnavailable(term);
       next = EXAMPLES;
     } else if (ai.status === 'hors_ligne') {
-      answer = OFFLINE;
+      answer = offline(term);
       next = [];
     }
     await reply(answer, next);
@@ -311,19 +321,30 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     }
   }
 
+  function runQuick(label: QuickAction) {
+    if (label === '📊 Solde du mois') {
+      void submit('solde du mois');
+    } else if (label === 'Analyse') {
+      navigate('/analyse');
+      onClose();
+    } else {
+      setConfirmLogout(true);
+    }
+  }
+
   if (view === 'conversations') {
     return (
       <div className="assistant">
-        <div className="assistant-actions" role="group" aria-label="Actions des conversations">
-          <button type="button" className="chip" onClick={() => setView('chat')}>
-            ← Retour à la discussion
+        <div className="assistant-toolbar" role="group" aria-label="Conversations">
+          <button type="button" className="icon-button" aria-label="Retour à la discussion" title="Retour à la discussion" onClick={() => setView('chat')}>
+            <Icon name="back" size={20} />
           </button>
-          <button type="button" className="chip" onClick={newConversation}>
-            ➕ Nouvelle conversation
+          <button type="button" className="icon-button" aria-label="Nouvelle conversation" title="Nouvelle conversation" onClick={newConversation}>
+            <Icon name="plus" size={20} />
           </button>
         </div>
         <ul className="conversation-list" aria-label="Conversations précédentes">
-          {conversations.length === 0 && <li className="muted small">Pas encore de conversation, ma chérie 💛</li>}
+          {conversations.length === 0 && <li className="muted small">Pas encore de conversation 💛</li>}
           {conversations.map((item) => (
             <li key={item.id}>
               <button
@@ -344,30 +365,17 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     );
   }
 
+  const lastLine = lines[lines.length - 1];
+  const confirming = awaitsConfirmation(pending);
+
   return (
     <div className="assistant">
-      <div className="assistant-actions" role="group" aria-label="Actions rapides">
-        <button type="button" className="chip" onClick={() => void submit('solde du mois')}>
-          📊 Solde du mois
+      <div className="assistant-toolbar" role="group" aria-label="Conversation">
+        <button type="button" className="icon-button" aria-label="Conversations" title="Conversations" onClick={() => setView('conversations')}>
+          <Icon name="history" size={20} />
         </button>
-        <button
-          type="button"
-          className="chip"
-          onClick={() => {
-            navigate('/analyse');
-            onClose();
-          }}
-        >
-          Analyse
-        </button>
-        <button type="button" className="chip" onClick={() => setView('conversations')}>
-          💬 Conversations
-        </button>
-        <button type="button" className="chip" onClick={newConversation}>
-          ➕ Nouvelle
-        </button>
-        <button type="button" className="chip" onClick={() => setConfirmLogout(true)}>
-          Me déconnecter
+        <button type="button" className="icon-button" aria-label="Nouvelle conversation" title="Nouvelle conversation" onClick={newConversation}>
+          <Icon name="plus" size={20} />
         </button>
       </div>
 
@@ -375,7 +383,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
 
       {confirmLogout && (
         <div role="alertdialog" aria-labelledby="assistant-logout-question" className="assistant-confirm">
-          <p id="assistant-logout-question">Veux-tu vraiment te déconnecter, ma chérie ? Tes données restent sur cet appareil 💛</p>
+          <p id="assistant-logout-question">Veux-tu vraiment te déconnecter, {term} ? Tes données restent sur cet appareil 💛</p>
           <div className="actions">
             <button type="button" className="btn-danger" disabled={loggingOut} onClick={() => void signOut()}>
               {loggingOut ? 'Déconnexion…' : 'Oui, me déconnecter'}
@@ -388,31 +396,51 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       )}
 
       <div className="assistant-log" aria-live="polite">
-        {lines.map((line, index) => (
-          <div key={line.seq ?? `greeting-${index}`} className={line.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
-            <p>{line.text}</p>
-            <div className="bubble-tools">
-              <button type="button" className="icon-button icon-button-small" aria-label="Copier ce message" title="Copier" onClick={() => void copyMessage(line.text)}>
-                <Icon name="copy" size={16} />
-              </button>
-              {isSpeechOutputSupported() && (
-                <button type="button" className="icon-button icon-button-small" aria-label="Écouter ce message" title="Écouter" onClick={() => speak(line.text)}>
-                  <Icon name="speaker" size={16} />
+        {lines.map((line, index) => {
+          const isLast = index === lines.length - 1;
+          return (
+            <div key={line.seq ?? `greeting-${index}`} className={line.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
+              <p>{line.text}</p>
+              <div className="bubble-tools">
+                <button type="button" className="icon-button icon-button-small" aria-label="Copier ce message" title="Copier" onClick={() => void copyMessage(line.text)}>
+                  <Icon name="copy" size={16} />
                 </button>
+                {isSpeechOutputSupported() && (
+                  <button type="button" className="icon-button icon-button-small" aria-label="Écouter ce message" title="Écouter" onClick={() => speak(line.text)}>
+                    <Icon name="speaker" size={16} />
+                  </button>
+                )}
+              </div>
+              {isLast && line.role === 'assistant' && confirming && (
+                // Carte collée au message : confirmer ou annuler avant tout enregistrement.
+                <div className="confirm-card" role="group" aria-label="Confirmer ou annuler">
+                  <button type="button" className="btn-primary" disabled={busy} onClick={() => void submit('Confirmer')}>
+                    Confirmer
+                  </button>
+                  <button type="button" className="btn-secondary" disabled={busy} onClick={() => void submit('Annuler')}>
+                    Annuler
+                  </button>
+                </div>
               )}
             </div>
-            {index === lines.length - 1 && line.role === 'assistant' && options.length > 0 && (
-              <div className="chips assistant-options">
-                {options.map((option) => (
-                  <button key={option} type="button" className="chip" onClick={() => void submit(option)}>
-                    {option}
-                  </button>
-                ))}
-              </div>
-            )}
+          );
+        })}
+        {busy && <p className="muted small">Je réfléchis, {term}… ⏳</p>}
+        {!busy && !confirming && lastLine?.role === 'assistant' && (
+          // Suggestions à la fin de la réponse, compactes : elles ne prennent pas la place du fil.
+          <div className="assistant-suggestions" role="group" aria-label="Suggestions">
+            {options.map((option) => (
+              <button key={option} type="button" className="chip chip-small" onClick={() => void submit(option)}>
+                {option}
+              </button>
+            ))}
+            {QUICK_ACTIONS.map((label) => (
+              <button key={label} type="button" className="chip chip-small" onClick={() => runQuick(label)}>
+                {label}
+              </button>
+            ))}
           </div>
-        ))}
-        {busy && <p className="muted small">Je réfléchis, ma chérie… ⏳</p>}
+        )}
         <div ref={logEnd} />
       </div>
 
