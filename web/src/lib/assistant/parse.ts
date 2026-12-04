@@ -11,6 +11,8 @@ export type Intent =
   | { kind: 'query'; period: Period }
   | { kind: 'open'; route: string; label: string }
   | { kind: 'delete-last' }
+  | { kind: 'stop' }
+  | { kind: 'nickname'; name?: string }
   | { kind: 'unknown' };
 
 const OPEN_VERBS = new Set(['ouvre', 'ouvrir', 'va', 'aller', 'affiche', 'afficher']);
@@ -23,6 +25,11 @@ const SCREENS = new Map<string, { route: string; label: string }>([
   ['categories', { route: '/categories', label: 'Catégories' }],
 ]);
 const DELETE_VERBS = new Set(['supprime', 'supprimer', 'efface', 'effacer']);
+// « arrête » : l'assistant se tait (lecture à voix haute) et cesse d'écouter.
+const HALT_WORDS = new Set(['arrete', 'arrete-toi', 'stop', 'tais', 'tais-toi', 'silence', 'chut']);
+// « appelle-moi Bébé », « appelle moi comme mon chaton », « tu peux m'appeler Titi » : le surnom demandé.
+const NICKNAME = /\b(?:appelle[- ]moi|appelez[- ]moi|m['’ ]appelles?|m['’]appeler)\b\s*(?:comme\s+|en\s+|:\s*)?(.*)$/i;
+const NICKNAME_MAX = 24;
 const LAST_WORDS = new Set(['derniere', 'dernier']);
 const QUERY_WORDS = new Set(['combien', 'solde', 'consulte', 'consulter', 'quel', 'quelle', 'total', 'montre', 'montrer', 'reste']);
 const ADD_VERBS = new Set([
@@ -94,9 +101,20 @@ function queryPeriod(tokens: string[]): Period {
   return 'month';
 }
 
+// Surnom demandé : undefined si la phrase n'en demande pas, chaîne vide si le surnom manque.
+export function nicknameRequest(text: string): string | undefined {
+  const match = NICKNAME.exec(text.trim());
+  if (!match) return undefined;
+  return match[1].trim().replace(/[.!?,;:]+$/, '').trim().slice(0, NICKNAME_MAX);
+}
+
 export function parseUtterance(text: string): Intent {
   const tokens = tokenize(text);
   const has = (words: Set<string>) => tokens.some((token) => words.has(token));
+
+  const nickname = nicknameRequest(text);
+  if (nickname !== undefined) return { kind: 'nickname', name: nickname || undefined };
+  if (has(HALT_WORDS) && !findAmount(tokens)) return { kind: 'stop' };
 
   const screen = tokens.map((token) => SCREENS.get(token)).find((item) => item !== undefined);
   if (has(OPEN_VERBS) && screen) return { kind: 'open', route: screen.route, label: screen.label };

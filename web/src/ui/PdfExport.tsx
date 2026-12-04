@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { documentErrorMessage, downloadPdf, EMAIL_FORMAT, emailDocument } from '../lib/documents';
+import { Sheet } from './Sheet';
 
-// Export PDF d'une liste : téléchargement, ou envoi par email (adresse du compte par défaut, modifiable).
+// Export PDF d'une liste : un seul bouton « Exporter en PDF ». Il ouvre une fenêtre centrée avec deux choix :
+// télécharger le PDF, ou l'envoyer par email (adresse du compte par défaut, modifiable).
 // Le PDF est construit au moment du clic, à partir des données affichées.
 export function PdfExport({
   build,
@@ -14,16 +16,24 @@ export function PdfExport({
   filename: string;
   subject: string;
   accountEmail?: string;
-  /** Repère de la visite guidée, posé sur la rangée des boutons (cible assez petite pour que la carte la laisse visible). */
+  /** Repère de la visite guidée, posé sur le bouton (cible assez grande pour que la carte la laisse visible). */
   tour?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [to, setTo] = useState(accountEmail ?? '');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
 
+  function openChoices() {
+    setStatus('');
+    setEmailOpen(false);
+    setOpen(true);
+  }
+
   function download() {
     downloadPdf(build(), filename);
+    setOpen(false);
     setStatus('PDF téléchargé.');
   }
 
@@ -46,36 +56,45 @@ export function PdfExport({
   }
 
   return (
-    <section className="card" aria-labelledby="export-title">
-      <h2 id="export-title" className="section-title">
-        Exporter en PDF
-      </h2>
-      <div className="actions" data-tour={tour}>
-        <button type="button" className="btn-secondary" onClick={download}>
-          Télécharger le PDF
+    <>
+      <section className="card export-card" aria-label="Exporter en PDF" data-tour={tour}>
+        <button type="button" className="export-button" aria-haspopup="dialog" onClick={openChoices}>
+          <span>Exporter en PDF</span>
+          <span aria-hidden="true">›</span>
         </button>
-        <button type="button" className="btn-secondary" aria-expanded={open} aria-controls="export-email" onClick={() => setOpen((value) => !value)}>
-          Envoyer par email
-        </button>
-      </div>
-      {open && (
-        <div id="export-email" className="form">
-          <label className="field">
-            <span>Adresse de réception</span>
-            <input type="email" value={to} onChange={(e) => setTo(e.target.value)} maxLength={254} autoComplete="email" />
-          </label>
-          <div className="actions">
-            <button type="button" className="btn-primary" disabled={busy} onClick={() => void send()}>
-              Envoyer le PDF
-            </button>
-          </div>
-        </div>
-      )}
+      </section>
       {status && (
         <p className="muted small" role="status">
           {status}
         </p>
       )}
-    </section>
+
+      <Sheet open={open} title="Exporter en PDF" placement="center" onClose={() => setOpen(false)}>
+        <div className="export-choices">
+          <button type="button" className="export-choice" onClick={download}>
+            Télécharger le PDF
+          </button>
+          <button type="button" className="export-choice" aria-expanded={emailOpen} aria-controls="export-email" onClick={() => setEmailOpen((value) => !value)}>
+            Envoyer par email
+          </button>
+          {emailOpen && (
+            <div id="export-email" className="form">
+              <label className="field">
+                <span>Adresse de réception</span>
+                <input type="email" value={to} onChange={(e) => setTo(e.target.value)} maxLength={254} autoComplete="email" />
+              </label>
+              <button type="button" className="btn-primary" disabled={busy} onClick={() => void send()}>
+                Envoyer le PDF
+              </button>
+            </div>
+          )}
+          {busy && (
+            <p className="muted small" role="status">
+              Envoi en cours…
+            </p>
+          )}
+        </div>
+      </Sheet>
+    </>
   );
 }

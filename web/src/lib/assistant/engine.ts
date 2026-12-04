@@ -6,6 +6,8 @@ import { suggestCategories } from '../suggest';
 import { categoriesOfSpace, spaceInfo } from '../spaces';
 import { findAmount, tokenize } from './numbers';
 import { parseUtterance, type Intent, type Period, type Sense } from './parse';
+import { conversionNote, convertForeign, isConversionOnly, type Conversion } from './currency';
+import { tipAfterExpense, tipAfterMonth } from './tips';
 
 // Moteur de dialogue de l'assistant : fonction pure. L'interface exécute les actions renvoyées.
 // Règles : rien n'est enregistré sans confirmation explicite (« Confirmer » ou « oui »). Jamais de devinette silencieuse.
@@ -25,7 +27,8 @@ export type Pending =
   | { kind: 'small'; draft: Draft; small: number; big: number }
   | { kind: 'validate'; draft: Draft }
   | { kind: 'duplicate'; draft: Draft }
-  | { kind: 'delete'; transactionId: string };
+  | { kind: 'delete'; transactionId: string }
+  | { kind: 'nickname' };
 
 export interface EngineContext {
   /** Aujourd'hui, AAAA-MM-JJ. */
@@ -55,7 +58,11 @@ export interface Entry {
 export type Action =
   | { type: 'save'; entry: Entry }
   | { type: 'delete'; transactionId: string }
-  | { type: 'navigate'; route: string };
+  | { type: 'navigate'; route: string }
+  /** Surnom donné par l'utilisateur, utilisé désormais pour s'adresser à lui. */
+  | { type: 'set-nickname'; name: string }
+  /** « Arrête » : l'assistant se tait et cesse d'écouter. */
+  | { type: 'stop' };
 
 export interface Outcome {
   pending: Pending;
@@ -141,7 +148,11 @@ function entryOf(draft: Draft, amount: number, ctx: EngineContext): Entry {
 }
 
 function saveOutcome(draft: Draft, amount: number, ctx: EngineContext, reply: string): Outcome {
-  return { pending: IDLE, reply, options: [], action: { type: 'save', entry: entryOf(draft, amount, ctx) } };
+  const entry = entryOf(draft, amount, ctx);
+  // Astuce seulement si la dépense sort nettement de l'habitude de sa catégorie.
+  const tip = entry.type === 'depense' && entry.space === 'personnel' ? tipAfterExpense(entry.categoryId, entry.amount, ctx.transactions) : undefined;
+  return { pending: IDLE, reply: tip ? `${reply}
+${tip}` : reply, options: [], action: { type: 'save', entry } };
 }
 
 // Montant connu : confirmation si petit, doublon, puis validation (ou enregistrement direct).
@@ -185,6 +196,7 @@ function answer(period: Period, ctx: EngineContext): string {
   const active = activeTransactions(ctx.transactions);
   let items: Transaction[];
   let label: string;
+  let withTip = false;
   if (period === 'day') {
     items = active.filter((t) => t.date === ctx.today);
     label = 'Aujourd’hui';
@@ -195,10 +207,19 @@ function answer(period: Period, ctx: EngineContext): string {
   } else {
     items = inMonth(active, ctx.today.slice(0, 7));
     label = 'Ce mois';
+    withTip = true;
   }
   const spent = sumByType(items, 'depense');
   const received = sumByType(items, 'entree');
-  return `📊 ${label} : dépenses ${formatGNF(spent)}, entrées ${formatGNF(received)}, solde ${formatGNF(received - spent)}.`;
+  const base = `📊 ${label} : dépenses ${formatGNF(spent)}, entrées ${formatGNF(received)}, solde ${formatGNF(received - spent)}.`;
+  const tip = withTip ? tipAfterMonth(spent, received) : undefined;
+  return tip ? `${base}
+${tip}` : base;
+}
+
+// Surnom : une question simple quand il manque, sinon confirmation immédiate.
+function cleanNickname(raw: string): string {
+  return raw.trim().replace(/[.!?,;:]+$/, '').trim().slice(0, 24);
 }
 
 function lastExpense(transactions: Transaction[]): Transaction | undefined {
@@ -238,12 +259,39 @@ function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
         options: ['Confirmer', 'Annuler'],
       };
     }
+    case 'stop':
+      return { pending: IDLE, reply: `D'accord, ${ctx.term}, je me tais 🤐 Dis-moi quand tu veux reprendre 💛`, options: [], action: { type: 'stop' } };
+    case 'nickname':
+      if (intent.name) {
+        return {
+          pending: IDLE,
+          reply: `D'accord, désormais je t'appellerai ${intent.name} 💛`,
+          options: [],
+          action: { type: 'set-nickname', name: intent.name },
+        };
+      }
+      return { pending: { kind: 'nickname' }, reply: `Comment veux-tu que je t'appelle ? 🥰`, options: [] };
     case 'unknown':
       return { pending: IDLE, reply: NOT_UNDERSTOOD, options: EXAMPLES };
   }
 }
 
+// Montant en devise étrangère : converti en GNF avant toute réponse. Une simple question de conversion ne
+// fait qu'afficher le calcul ; une opération est traitée avec son équivalent, et la conversion est rappelée.
 export function respond(text: string, pending: Pending, ctx: EngineContext): Outcome {
+  const found = convertForeign(text);
+  if (!found) return respondCore(text, pending, ctx);
+  const conversion: Conversion = found.conversion;
+  if (isConversionOnly(text)) {
+    return { pending, reply: conversionNote(conversion), options: [] };
+  }
+  const outcome = respondCore(found.text, pending, ctx);
+  if (outcome.reply === NOT_UNDERSTOOD) return outcome;
+  return { ...outcome, reply: `${conversionNote(conversion)}
+${outcome.reply}` };
+}
+
+function respondCore(text: string, pending: Pending, ctx: EngineContext): Outcome {
   const tokens = tokenize(text);
   const choice = decide(tokens);
   const term = ctx.term;
@@ -285,6 +333,13 @@ export function respond(text: string, pending: Pending, ctx: EngineContext): Out
     case 'duplicate': {
       if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, 'Enregistré ✅');
       return { pending: IDLE, reply: clarify, options: [] };
+    }
+
+    case 'nickname': {
+      if (choice === 'no') return { pending: IDLE, reply: `D'accord, ${term} 💛`, options: [] };
+      const name = cleanNickname(text);
+      if (!name) return { pending, reply: `Je n'ai pas compris, comment veux-tu que je t'appelle ? 🥰`, options: [] };
+      return { pending: IDLE, reply: `D'accord, désormais je t'appellerai ${name} 💛`, options: [], action: { type: 'set-nickname', name } };
     }
 
     case 'delete': {

@@ -6,10 +6,12 @@ import { currentMonth, formatDayLabel, formatGNF, localDate } from '../format';
 import { expensesBetween, weekStart } from '../lib/analysis';
 import { alertMessage, effectiveBudgets, GLOBAL_BUDGET_ID, monthSpend } from '../lib/budgets';
 import { spaceParam } from '../lib/spaces';
+import { displayName } from '../lib/profileName';
 import { activeTransactions, inMonth, spendingByCategory, spendingByWeekday, sumByType, WEEKDAY_LABELS } from '../lib/stats';
 import { SpaceDetail } from '../features/spaces/SpaceDetail';
 import { SpacePager } from '../features/spaces/SpacePager';
 import { BarChart, DonutChart, ValueTable } from '../ui/Charts';
+import { Carousel } from '../ui/Carousel';
 import { Icon } from '../ui/Icon';
 import { SyncPill } from '../ui/SyncPill';
 
@@ -35,12 +37,18 @@ function BudgetGauge({ ratio, label }: { ratio: number; label: string }) {
   );
 }
 
-// Rappel quotidien : ce qui manque pour une utilisation complète (localisation, alertes, notifications push).
-// Affiché au plus une fois toutes les 24 heures ; il se referme d'un appui et réapparaît le lendemain tant qu'il manque quelque chose.
+// Rappel quotidien : ce qui manque pour une utilisation complète. Une carte par élément, à faire défiler.
+// Affiché au plus une fois toutes les 24 heures ; « Plus tard » le referme jusqu'au lendemain.
 const SETUP_REMINDER_KEY = 'mlw-setup-reminder-at';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function MissingSetupReminder({ missing }: { missing: string[] }) {
+interface SetupItem {
+  key: string;
+  title: string;
+  text: string;
+}
+
+function MissingSetupReminder({ items }: { items: SetupItem[] }) {
   const [due, setDue] = useState(() => {
     try {
       const last = Number(localStorage.getItem(SETUP_REMINDER_KEY) ?? 0);
@@ -49,14 +57,22 @@ function MissingSetupReminder({ missing }: { missing: string[] }) {
       return true;
     }
   });
-  if (missing.length === 0 || !due) return null;
+  if (items.length === 0 || !due) return null;
   return (
     <section className="reminder-card" aria-label="Rappel de configuration">
-      <div>
-        <p>
-          Il te manque encore {missing.join(', ')} 💛 Active-les dans <Link to="/reglages">Réglages</Link> pour profiter pleinement de l’application.
-        </p>
-      </div>
+      <Carousel
+        label="Ce qui te manque pour profiter de l’application"
+        items={items.map((item) => (
+          <div key={item.key}>
+            <p>
+              <strong>{item.title}.</strong> {item.text}
+            </p>
+            <p className="small">
+              <Link to="/reglages">Activer dans Réglages</Link>
+            </p>
+          </div>
+        ))}
+      />
       <button
         type="button"
         className="link-button"
@@ -110,6 +126,21 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
 
   const globalBudget = effectiveBudgets(budgetRows, profile?.monthlyBudget).find((b: Budget) => b.id === GLOBAL_BUDGET_ID);
   const budget = globalBudget?.amount ?? 0;
+  const name = displayName(profile?.firstName, profile?.accountEmail ?? profile?.email);
+  const setupItems: SetupItem[] = [
+    ...(profile?.locationConsent
+      ? []
+      : [{ key: 'location', title: 'Localisation des opérations', text: 'Chaque saisie est repérée, pour mieux prévoir et réduire tes dépenses.' }]),
+    ...(profile?.alertPercent === undefined
+      ? [{ key: 'alertes', title: 'Alertes de dépenses', text: 'Un avertissement dès que tes dépenses approchent du seuil que tu choisis.' }]
+      : []),
+    ...(profile?.pushEnabled
+      ? []
+      : [{ key: 'push', title: 'Notifications push', text: 'Les alertes arrivent sur ton téléphone, même application fermée.' }]),
+    ...(budget > 0
+      ? []
+      : [{ key: 'budget', title: 'Budget mensuel', text: 'Fixe un plafond : c’est le premier levier pour baisser tes dépenses de 10 à 50 %.' }]),
+  ];
   const categoryBudgets = effectiveBudgets(budgetRows).filter((b) => b.categoryId);
   // Une ligne par budget : le seuil le plus élevé (100 % avant 80 %). Les alertes restent enregistrées.
   const sortedAlerts = [...alerts]
@@ -118,15 +149,9 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
 
   return (
     <>
-      <h1 className="title">{profile?.firstName ? `Bonjour, ${profile.firstName}` : 'Bonjour'}</h1>
+      <h1 className="title">{name ? `Bonjour, ${name}` : 'Bonjour'}</h1>
 
-      <MissingSetupReminder
-        missing={[
-          ...(profile?.locationConsent ? [] : ['la localisation des opérations']),
-          ...(profile?.alertPercent === undefined ? ['les alertes de dépenses'] : []),
-          ...(profile?.pushEnabled ? [] : ['les notifications push']),
-        ]}
-      />
+      <MissingSetupReminder items={setupItems} />
 
       <SpacePager active={space} transactions={all} onSelect={selectSpace} />
       <SyncPill />
@@ -136,13 +161,14 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
       ) : (
         <>
           {sortedAlerts.length > 0 && (
-            <section className="alerts" aria-label="Alertes de budget">
-              {sortedAlerts.map((alert) => (
+            <Carousel
+              label="Alertes de budget"
+              items={sortedAlerts.map((alert) => (
                 <p key={alert.id} className={`notice${alert.threshold === 100 ? ' notice-over' : ''}`} role="status">
                   {alertMessage(alert)}
                 </p>
               ))}
-            </section>
+            />
           )}
 
           <section className="card hero" aria-label="Solde du mois">

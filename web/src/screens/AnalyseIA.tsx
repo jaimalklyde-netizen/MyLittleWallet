@@ -91,14 +91,15 @@ export function AnalyseIA() {
         </section>
       )}
 
-      {outcome !== null && outcome.status === 'ok' && <Report report={outcome.value} accountEmail={profile?.accountEmail} onRefresh={() => void run()} />}
-
       <section className="card list" aria-label="Détails">
         <Link to="/analyse" className="row row-button">
           <span className="row-label">Détails et classements du mois</span>
           <Icon name="chevron" size={18} />
         </Link>
       </section>
+
+      {outcome !== null && outcome.status === 'ok' && <Report report={outcome.value} accountEmail={profile?.accountEmail} onRefresh={() => void run()} />}
+
     </>
   );
 }
@@ -147,6 +148,7 @@ function Report({ report, accountEmail, onRefresh }: { report: AnalysisReport; a
           Ce qui s’est passé
         </h2>
         <ValueTable
+          defaultOpen
           caption="Indicateurs du mois"
           head={['Indicateur', 'Valeur']}
           rows={[
@@ -159,6 +161,7 @@ function Report({ report, accountEmail, onRefresh }: { report: AnalysisReport; a
         />
         {/* Tableaux toujours affichés : sans donnée, la valeur par défaut est visible (0, « — »). */}
         <ValueTable
+          defaultOpen
           caption="Postes principaux du mois"
           head={['Poste', 'Montant', 'Part']}
           rows={
@@ -168,6 +171,7 @@ function Report({ report, accountEmail, onRefresh }: { report: AnalysisReport; a
           }
         />
         <ValueTable
+          defaultOpen
           caption="Budgets du mois"
           head={['Budget', 'Dépensé', 'Situation']}
           rows={

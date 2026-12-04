@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { db, type OperationSpace, type Transaction } from '../../db';
+import { db, type OperationSpace, type QuantityUnit, type Transaction } from '../../db';
 import { localDate } from '../../format';
 import {
   learnFromChoice,
@@ -14,6 +14,8 @@ import {
 import { getPosition, GEO_MESSAGES, GeoError, locateIfConsented } from '../../lib/geo';
 import { categoriesOfSpace, defaultKindOf, motifsFor, operationSpaceOf, spaceInfo } from '../../lib/spaces';
 import { suggestCategories } from '../../lib/suggest';
+import { priceAdvice } from '../../lib/unitPrice';
+import { formatGNF } from '../../format';
 import { Icon } from '../../ui/Icon';
 import { Numpad } from '../../ui/Numpad';
 import { useToast } from '../../ui/Toast';
@@ -61,6 +63,9 @@ export function ExpenseForm({
   const [chosenCategory, setChosenCategory] = useState<string | undefined>(transaction?.categoryId);
   const [chosenPayment, setChosenPayment] = useState<string | undefined>(transaction?.paymentMode);
   const [date, setDate] = useState(transaction?.date ?? localDate());
+  // Quantité entière (pièces ou grammes) : sert à comparer le prix à celui des mêmes achats.
+  const [quantityDigits, setQuantityDigits] = useState(transaction?.quantity ? String(transaction.quantity) : '');
+  const [unit, setUnit] = useState<QuantityUnit>(transaction?.unit ?? 'unite');
   const [confirmedSmall, setConfirmedSmall] = useState(false);
   const [busy, setBusy] = useState(false);
   // Changer d'espace dans la feuille ne change que le type et la catégorie : montant et motif sont gardés.
@@ -85,6 +90,7 @@ export function ExpenseForm({
   const shownLocation = location ?? storedLocation;
 
   const amount = Number(digits || '0');
+  const quantity = Number(quantityDigits || '0');
   const needsConfirm = amount > 0 && amount < CONFIRM_BELOW && !confirmedSmall;
   const payment = chosenPayment ?? profile?.lastPaymentMode ?? '';
 
@@ -102,12 +108,35 @@ export function ExpenseForm({
     [motif, amount, type, categories, space, history, lexicon, profile],
   );
 
+  // Conseil de prix : calculé à partir de la saisie en cours (montant, quantité, unité, motif).
+  const advice = useMemo(
+    () =>
+      type === 'depense' && history.length > 0
+        ? priceAdvice(
+            {
+              id: transaction?.id ?? 'nouvelle',
+              type,
+              amount,
+              motif: motif.trim() || (categories.find((c) => c.id === chosenCategory)?.name ?? ''),
+              quantity: quantity > 0 ? quantity : undefined,
+              unit: quantity > 0 ? unit : undefined,
+            },
+            history,
+          )
+        : undefined,
+    [type, amount, motif, quantity, unit, history, transaction?.id, categories, chosenCategory],
+  );
+
   const kindCategories = spaceCategories.filter((c) => c.active && c.kind === type);
   const categoryName = (id?: string) => categories.find((c) => c.id === id)?.name ?? 'Autre';
   // Choix explicite de l'utilisateur, sinon catégorie pré-sélectionnée, sinon première suggestion.
   const effectiveCategory = chosenCategory ?? suggestion.preselect ?? suggestion.items[0];
   const canSave = amount > 0 && !needsConfirm && Boolean(effectiveCategory) && !busy;
   const motifChoices = motifsFor(effectiveCategory, categories);
+
+  function changeQuantity(next: string) {
+    setQuantityDigits(next.replace(/\D/g, '').replace(/^0+/, '').slice(0, 9));
+  }
 
   function changeDigits(next: string) {
     setDigits(next.replace(/^0+/, '').slice(0, MAX_DIGITS));
@@ -117,6 +146,7 @@ export function ExpenseForm({
   function resetForNext() {
     setDigits('');
     setMotif('');
+    setQuantityDigits('');
     setChosenCategory(undefined);
     setConfirmedSmall(false);
     setLocation(undefined);
@@ -152,6 +182,8 @@ export function ExpenseForm({
           categoryId: effectiveCategory,
           date,
           paymentMode: payment || undefined,
+          quantity: quantity > 0 ? quantity : undefined,
+          unit: quantity > 0 ? unit : undefined,
         });
         toast.show({ message: 'Modifications enregistrées' });
         onDone();
@@ -166,6 +198,8 @@ export function ExpenseForm({
         paymentMode: payment || undefined,
         location,
         space,
+        quantity: quantity > 0 ? quantity : undefined,
+        unit: quantity > 0 ? unit : undefined,
       });
       // Sans position captée ici : localisation automatique si l'utilisateur l'a acceptée, en arrière-plan.
       if (!location) void locateIfConsented(id);
@@ -253,7 +287,15 @@ export function ExpenseForm({
       )}
 
       {step === 'main' && (
-        <button type="button" className="more-options-link" onClick={() => setStep('options')}>
+        <button
+          type="button"
+          className="more-options-link"
+          onClick={(event) => {
+            setStep('options');
+            // L'étape s'ouvre en haut de la zone de saisie (titre et Retour visibles).
+            event.currentTarget.closest('.form-body')?.scrollTo({ top: 0 });
+          }}
+        >
           <span>Plus d’options</span>
           <span aria-hidden="true">›</span>
         </button>
@@ -267,6 +309,37 @@ export function ExpenseForm({
           </button>
           <h3 className="step-title">Plus d’options</h3>
         </div>
+      <div className="quantity-row">
+        <label className="field">
+          <span>Quantité</span>
+          <input
+            inputMode="numeric"
+            value={quantityDigits}
+            onChange={(e) => changeQuantity(e.target.value)}
+            placeholder="Ex. 2 ou 500"
+            maxLength={9}
+            autoComplete="off"
+          />
+        </label>
+        <div className="field">
+          <span>Unité</span>
+          <div className="segmented segmented-two" role="group" aria-label="Unité de la quantité">
+            <button type="button" aria-pressed={unit === 'unite'} onClick={() => setUnit('unite')}>
+              Pièces
+            </button>
+            <button type="button" aria-pressed={unit === 'g'} onClick={() => setUnit('g')}>
+              Grammes
+            </button>
+          </div>
+        </div>
+      </div>
+      {advice && (
+        <p className="tip-line" role="status">
+          {advice.kind === 'cheaper' && <span className="tip-saving">Économie possible : {formatGNF(advice.saving)}. </span>}
+          {advice.text}
+        </p>
+      )}
+
       <label className="field">
         <span>Autre catégorie</span>
         <select value={effectiveCategory ?? ''} onChange={(e) => setChosenCategory(e.target.value)}>
