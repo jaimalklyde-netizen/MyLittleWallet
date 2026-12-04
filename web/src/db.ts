@@ -36,6 +36,8 @@ export interface Profile {
   /** Visite guidée : terminée, ou ne plus afficher. */
   tourDone?: boolean;
   tourHidden?: boolean;
+  /** Reprise des mouvements d'avant la file d'envoi : faite une fois (lib/sync/legacy.ts). */
+  legacyOutboxDone?: boolean;
   /** Réglages synchronisés : empreinte de la dernière version connue du serveur, et sa date. */
   settingsHash?: string;
   settingsUpdatedAt?: string;

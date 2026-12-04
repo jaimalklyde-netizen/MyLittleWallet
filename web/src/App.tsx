@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { requestSync } from './lib/sync/engine';
+import { enqueueLegacyTransactions } from './lib/sync/legacy';
 import { HashRouter, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type OperationSpace, type Transaction } from './db';
@@ -73,7 +74,7 @@ function Shell() {
   // Synchronisation (cahier, section 14) : au démarrage, au retour du réseau et à la reprise de l'onglet.
   useEffect(() => {
     if (!onboarded || !signedIn) return;
-    void requestSync();
+    void enqueueLegacyTransactions().then(() => requestSync());
     const onOnline = () => void requestSync();
     const onVisible = () => {
       if (document.visibilityState === 'visible') void requestSync();

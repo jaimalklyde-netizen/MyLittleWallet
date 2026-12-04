@@ -12,7 +12,7 @@ import {
   type TransactionLocation,
 } from '../../lib/transactions';
 import { getPosition, GEO_MESSAGES, GeoError, locateIfConsented } from '../../lib/geo';
-import { categoriesOfSpace, motifsFor, operationSpaceOf, spaceInfo } from '../../lib/spaces';
+import { categoriesOfSpace, defaultKindOf, motifsFor, operationSpaceOf, spaceInfo } from '../../lib/spaces';
 import { suggestCategories } from '../../lib/suggest';
 import { Icon } from '../../ui/Icon';
 import { Numpad } from '../../ui/Numpad';
@@ -53,7 +53,7 @@ export function ExpenseForm({
   const history = useLiveQuery(() => db.transactions.toArray(), [], []);
   const lexicon = useLiveQuery(() => db.lexicon.toArray(), [], []);
 
-  const [type, setType] = useState<'depense' | 'entree'>(transaction?.type === 'entree' ? 'entree' : 'depense');
+  const [type, setType] = useState<'depense' | 'entree'>(transaction ? (transaction.type === 'entree' ? 'entree' : 'depense') : defaultKindOf(space));
   const [digits, setDigits] = useState(transaction ? String(transaction.amount) : '');
   const [motif, setMotif] = useState(transaction?.motif ?? '');
   const [chosenCategory, setChosenCategory] = useState<string | undefined>(transaction?.categoryId);

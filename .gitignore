@@ -26,3 +26,9 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.log
+
+# Graphe de connaissance généré, cache de déploiement, informations de build TypeScript, capture de test
+graphify-out/
+.wrangler/
+*.tsbuildinfo
+/home-360.png

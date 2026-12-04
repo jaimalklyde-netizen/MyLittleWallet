@@ -1,0 +1,27 @@
+# Rappels d'inactivité : appel horaire de la route protégée. Le serveur n'envoie qu'une fois par 24 h et par compte.
+# Le secret CRON_SECRET doit être identique à la variable CRON_SECRET du service Render.
+name: Rappels d'inactivité
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Déclencher les rappels
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Secret CRON_SECRET absent : ajoutez-le dans Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 120 -X POST \
+            -H "X-Cron-Secret: $CRON_SECRET" \
+            https://mylittlewallet-api.onrender.com/v1/cron/reminders

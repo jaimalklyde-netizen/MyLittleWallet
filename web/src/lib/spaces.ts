@@ -35,6 +35,11 @@ export const SPACE_CATEGORIES: readonly SpaceCategory[] = [
   { id: 'cat-dt-interets', name: 'Intérêts', kind: 'depense', space: 'dette', motifs: ['Intérêts payés'] },
 ];
 
+// Type proposé à l'ouverture d'une saisie : celui de la première catégorie de l'espace (épargne : entrée, sinon dépense).
+export function defaultKindOf(space: OperationSpace): 'depense' | 'entree' {
+  return SPACE_CATEGORIES.find((category) => category.space === space)?.kind ?? 'depense';
+}
+
 export function spaceInfo(id: string): SpaceInfo {
   return SPACES.find((space) => space.id === id) ?? SPACES[0];
 }

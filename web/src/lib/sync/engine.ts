@@ -171,7 +171,23 @@ async function reconcileSettings(token: string, remote: RemoteProfile | null): P
   }
 }
 
+// Événement rejeté par le serveur : rejoué à chaque synchronisation, au plus MAX_REJECTED_ATTEMPTS fois
+// (une version serveur plus récente peut l'accepter, par exemple après un déploiement).
+export const MAX_REJECTED_ATTEMPTS = 5;
+
+export async function requeueRejected(): Promise<void> {
+  await db.outbox
+    .where('status')
+    .equals('failed')
+    .filter((event) => event.attempts < MAX_REJECTED_ATTEMPTS)
+    .modify((event) => {
+      event.status = 'pending';
+      event.attempts += 1;
+    });
+}
+
 async function flushOutbox(token: string): Promise<void> {
+  await requeueRejected();
   for (;;) {
     const pending = await db.outbox.where('status').equals('pending').sortBy('seq');
     const batch = pending.slice(0, BATCH_SIZE);
