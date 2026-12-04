@@ -246,19 +246,6 @@ export function ExpenseForm({
         </div>
       )}
 
-      <div className="chips" role="group" aria-label="Catégories suggérées">
-        {suggestion.items.map((id) => (
-          <button
-            key={id}
-            type="button"
-            className="chip"
-            aria-pressed={effectiveCategory === id}
-            onClick={() => setChosenCategory(id)}
-          >
-            {categoryName(id)}
-          </button>
-        ))}
-      </div>
       </>
       )}
 

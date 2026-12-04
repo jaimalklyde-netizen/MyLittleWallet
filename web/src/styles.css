@@ -1642,26 +1642,26 @@ a.chip {
 /* Petits écrans (hauteur sous 800 px) : espacements resserrés dans la feuille « + » pour tenir davantage à l'écran. */
 @media (max-height: 800px) {
   .form .form-body .amount {
-    padding: 2px 0 6px;
+    padding: 0 0 4px;
   }
 
   .form .form-body .amount-value {
-    font-size: 36px;
+    font-size: 32px;
   }
 
   .form .form-body .numpad {
-    gap: 4px;
-    margin-bottom: 8px;
+    gap: 3px;
+    margin-bottom: 6px;
   }
 
   .form .form-body .numpad-key {
-    min-height: 38px;
+    min-height: 34px;
   }
 
   .form .form-body .field,
   .form .form-body .chips,
   .form .form-body .segmented {
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
 
   .form .form-body .chips {
@@ -1669,7 +1669,29 @@ a.chip {
   }
 
   .form .form-body .chip {
-    min-height: 32px;
-    padding: 4px 12px;
+    min-height: 30px;
+    padding: 4px 10px;
+  }
+
+  .more-options-link {
+    min-height: 40px;
+    margin-bottom: 4px;
+  }
+
+  .sheet .sheet-title {
+    margin-bottom: 8px;
+  }
+
+  .sheet .chips-scroll {
+    margin-bottom: 8px;
+  }
+
+  .sheet .chips-scroll .chip {
+    min-height: 30px;
+    padding: 4px 10px;
+  }
+
+  .step-head {
+    margin-bottom: 6px;
   }
 }
