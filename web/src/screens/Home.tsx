@@ -6,7 +6,9 @@ import { currentMonth, formatDayLabel, formatGNF, localDate } from '../format';
 import { expensesBetween, weekStart } from '../lib/analysis';
 import { alertMessage, effectiveBudgets, GLOBAL_BUDGET_ID, monthSpend } from '../lib/budgets';
 import { spaceParam } from '../lib/spaces';
-import { displayName } from '../lib/profileName';
+import { displayName, localPartOf } from '../lib/profileName';
+import { nameOnline } from '../lib/ai';
+import { useEffect } from 'react';
 import { activeTransactions, inMonth, spendingByCategory, spendingByWeekday, sumByType, WEEKDAY_LABELS } from '../lib/stats';
 import { SpaceDetail } from '../features/spaces/SpaceDetail';
 import { SpacePager } from '../features/spaces/SpacePager';
@@ -102,6 +104,22 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
   const all = useLiveQuery(() => db.transactions.toArray(), [], []);
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
+  // Prénom proposé par l'IA, une fois par adresse : sans prénom enregistré, seule la partie avant « @ » est envoyée.
+  // Hors ligne ou IA indisponible : rien n'est enregistré, le prénom déduit de l'adresse reste affiché.
+  const askedEmail = profile?.accountEmail ?? profile?.email;
+  const needsName = profile !== undefined && !profile.firstName?.trim() && Boolean(askedEmail) && profile?.suggestedFor !== askedEmail;
+  useEffect(() => {
+    const local = localPartOf(askedEmail);
+    if (!needsName || !askedEmail || !local) return;
+    let cancelled = false;
+    void nameOnline(local).then((outcome) => {
+      if (cancelled || outcome.status !== 'ok') return;
+      void db.profile.update('me', { suggestedName: outcome.value, suggestedFor: askedEmail });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsName, askedEmail]);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
   const alerts = useLiveQuery(() => db.budgetAlerts.where('month').equals(month).toArray(), [month], []);
 
@@ -126,7 +144,8 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
 
   const globalBudget = effectiveBudgets(budgetRows, profile?.monthlyBudget).find((b: Budget) => b.id === GLOBAL_BUDGET_ID);
   const budget = globalBudget?.amount ?? 0;
-  const name = displayName(profile?.firstName, profile?.accountEmail ?? profile?.email);
+  const email = profile?.accountEmail ?? profile?.email;
+  const name = displayName(profile?.firstName, email, profile?.suggestedName && profile.suggestedFor ? { name: profile.suggestedName, forEmail: profile.suggestedFor } : undefined);
   const setupItems: SetupItem[] = [
     ...(profile?.locationConsent
       ? []

@@ -7,7 +7,8 @@ export type Sense = 'depense' | 'entree';
 export type Period = 'day' | 'week' | 'month';
 
 export type Intent =
-  | { kind: 'add'; type: Sense; amount?: number; motif: string; dayOffset: number; space: OperationSpace }
+  /** explicit : le sens vient des mots de la phrase (sinon, un sens appris peut le remplacer). */
+  | { kind: 'add'; type: Sense; amount?: number; motif: string; dayOffset: number; space: OperationSpace; explicit: boolean }
   | { kind: 'query'; period: Period }
   | { kind: 'open'; route: string; label: string }
   | { kind: 'delete-last' }
@@ -141,5 +142,6 @@ export function parseUtterance(text: string): Intent {
   if (space !== 'personnel') type = spaceSense(space, tokens);
   else if (!has(EXPENSE_WORDS) && (has(INCOME_WORDS) || INCOME_MOTIFS.has(motif))) type = 'entree';
 
-  return { kind: 'add', type, amount: amount?.value, motif, dayOffset: day.offset, space };
+  const explicit = space !== 'personnel' || has(EXPENSE_WORDS) || has(INCOME_WORDS) || INCOME_MOTIFS.has(motif);
+  return { kind: 'add', type, amount: amount?.value, motif, dayOffset: day.offset, space, explicit };
 }

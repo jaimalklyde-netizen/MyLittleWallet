@@ -14,6 +14,7 @@ import {
   WEEKDAY_LABELS,
 } from '../lib/analysis';
 import { effectiveBudgets } from '../lib/budgets';
+import { monthlyPlan } from '../lib/monthlyPlan';
 import { previousMonth, recommendations } from '../lib/optimize';
 import { activeTransactions, inMonth, sumByType } from '../lib/stats';
 import { BarChart, LineChart, ValueTable } from '../ui/Charts';
@@ -51,6 +52,9 @@ export function Analyse() {
   });
 
   const weekday = spendingByWeekday(all, month);
+  // Plan du mois : objectif de baisse par poste, 10 % à 50 % selon le poids du poste le mois précédent.
+  const plan = monthlyPlan(all, categories, month);
+  const planRatio = plan && plan.targetTotal > 0 ? plan.spentTotal / plan.targetTotal : 0;
 
   // Solde cumulé : mois courant jusqu'à aujourd'hui, mois précédent en entier.
   const span = Math.max(daysIn(month), daysIn(previous));
@@ -67,6 +71,32 @@ export function Analyse() {
         ‹ Accueil
       </Link>
       <h1 className="title">Analyse</h1>
+
+      {plan && (
+        <section className="card" aria-labelledby="plan-title">
+          <h2 id="plan-title" className="section-title">
+            Plan du mois
+          </h2>
+          <p className="stat num">−{plan.reductionPercent} %</p>
+          <p>
+            Objectif : {formatGNF(plan.targetTotal)} de dépenses, contre {formatGNF(plan.baselineTotal)} le mois précédent. Économie visée :{' '}
+            {formatGNF(plan.savingTotal)}.
+          </p>
+          <div className={`progress${planRatio > 1 ? ' over' : ''}`} role="progressbar" aria-label="Dépenses du mois par rapport à l’objectif" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, planRatio) * 100)}>
+            <span style={{ width: `${Math.min(1, planRatio) * 100}%` }} />
+          </div>
+          <p className="muted small">
+            Dépensé ce mois : {formatGNF(plan.spentTotal)} sur {formatGNF(plan.targetTotal)}.
+          </p>
+          <ValueTable
+            defaultOpen
+            caption="Objectifs par poste"
+            head={['Poste', 'Objectif', 'Dépensé', 'Baisse visée']}
+            rows={plan.lines.map((line) => [line.name, formatGNF(line.target), formatGNF(line.spent), `${Math.round(line.rate * 100)} %`])}
+          />
+          <p className="muted small">Baisse visée entre 10 % et 50 % par poste, selon son poids le mois précédent. Le plan propose, il n’impose rien.</p>
+        </section>
+      )}
 
       <section className="card" aria-labelledby="top-title">
         <h2 id="top-title" className="section-title">

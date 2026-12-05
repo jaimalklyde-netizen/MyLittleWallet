@@ -30,6 +30,11 @@ export interface Profile {
   assistantSpeak?: boolean;
   /** Assistant : surnom donné par l'utilisateur (« appelle-moi … »). Absent : formules tournantes. */
   assistantNickname?: string;
+  /** Assistant : mots appris des corrections de l'utilisateur, par motif normalisé (sens de l'opération). */
+  assistantLearned?: { senses: Record<string, 'depense' | 'entree'> };
+  /** Prénom proposé par l'IA à partir de la partie de l'adresse avant « @ », et l'adresse concernée. Local seulement. */
+  suggestedName?: string;
+  suggestedFor?: string;
   /** Assistant : enregistrer sans validation (défaut : non, une validation est demandée). */
   assistantAutoSave?: boolean;
   /** Compte : adresse de connexion et session (jeton de 256 bits, gardé ici, jamais affiché). */

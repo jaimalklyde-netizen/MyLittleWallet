@@ -122,12 +122,13 @@ function awaitsConfirmation(pending: Pending): boolean {
 }
 
 // Score de compréhension : pourcentage vers 100 %, conseils et phrases à revoir. Calculé sur l'appareil.
-function ComprehensionCard({ report }: { report: ReturnType<typeof comprehensionReport> }) {
+function ComprehensionCard({ report, learned }: { report: ReturnType<typeof comprehensionReport>; learned: number }) {
   return (
     <section className="card" aria-labelledby="comprehension-title">
       <h2 id="comprehension-title" className="section-title">
         Compréhension de l’assistant
       </h2>
+      <p className="muted small">Mots appris de tes corrections : {learned}</p>
       {report.percent === null ? (
         <p className="muted">Pas encore assez d’échanges pour un score. Écris quelques phrases 💛</p>
       ) : (
@@ -176,6 +177,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const term = profile?.assistantNickname || termAt(stored.length);
   // Score de compréhension (local) : tous les échanges, toutes conversations confondues.
   const comprehension = useMemo(() => comprehensionReport(everything), [everything]);
+  const learnedCount = Object.keys(profile?.assistantLearned?.senses ?? {}).length;
 
   const speechAvailable = isSpeechInputSupported();
   const [pending, setPending] = useState<Pending>({ kind: 'idle' });
@@ -230,6 +232,12 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       await enqueueRecord('assistantMessage', uid, createdAt, { uid, conversation: conversationId, role, text, createdAt });
     });
     void requestSync();
+  }
+
+  // Correction retenue : le sens du motif est mémorisé, et s'applique aux prochaines phrases sans verbe de sens.
+  async function learnSense(learn: { key: string; sense: 'depense' | 'entree' }) {
+    const current = (await db.profile.get('me'))?.assistantLearned?.senses ?? {};
+    await db.profile.update('me', { assistantLearned: { senses: { ...current, [learn.key]: learn.sense } } });
   }
 
   async function reply(text: string, next: string[]) {
@@ -292,8 +300,10 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       lexicon,
       typicalAmounts: profile?.typicalAmounts ?? {},
       term,
+      learnedSenses: profile?.assistantLearned?.senses ?? {},
     };
     const outcome = respond(text, pending, context);
+    if (outcome.learn) void learnSense(outcome.learn);
     setInput('');
     setOptions([]);
     await append('user', text);
@@ -422,7 +432,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             <Icon name="plus" size={20} />
           </button>
         </div>
-        <ComprehensionCard report={comprehension} />
+        <ComprehensionCard report={comprehension} learned={learnedCount} />
         <ul className="conversation-list" aria-label="Conversations précédentes">
           {conversations.length === 0 && <li className="muted small">Pas encore de conversation 💛</li>}
           {conversations.map((item) => (

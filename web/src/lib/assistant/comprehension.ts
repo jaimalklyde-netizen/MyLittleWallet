@@ -10,7 +10,7 @@ export interface ChatTurn {
   createdAt: string;
 }
 
-export type MissKind = 'not-understood' | 'no-amount' | 'cancelled';
+export type MissKind = 'not-understood' | 'no-amount' | 'cancelled' | 'corrected';
 
 export interface ComprehensionReport {
   /** Phrases de l'utilisateur ayant reçu une réponse. */
@@ -27,6 +27,9 @@ const NOT_UNDERSTOOD = /^Je n'ai pas compris/;
 // « Quel est le montant ? » est une question normale, pas un échec : seul « pas trouvé » en est un.
 const NO_AMOUNT = /^Je n'ai pas trouvé de montant/;
 const CANCELLED = /rien n'est enregistré/;
+// Proposition de l'assistant : une correction de l'utilisateur vient juste après.
+const PROPOSAL = /^C'est bien ça/;
+const CORRECTION = /\b(non|plutôt|corrige|corriger|modifie|modifier|c'est une|c'est un|c’est une|c’est un)\b/i;
 
 function classify(reply: string): MissKind | undefined {
   if (NOT_UNDERSTOOD.test(reply)) return 'not-understood';
@@ -39,6 +42,7 @@ const ADVICE: Record<MissKind, string> = {
   'not-understood': 'Commence par un verbe simple : « ajoute », « investis », « verse », « rembourse » ou « combien ».',
   'no-amount': 'Écris le montant en chiffres : 25000, 25 000 ou 25k.',
   cancelled: 'Précise le motif et l’espace avant de valider, par exemple « 25 000 riz » ou « verse 50 000 à mon épargne ».',
+  corrected: 'Quand l’assistant se trompe, dis seulement la correction : « non, c’est une entrée » ou « non, 50 000 ». Il retient le sens du motif.',
 };
 
 export function comprehensionReport(messages: ChatTurn[]): ComprehensionReport {
@@ -53,14 +57,16 @@ export function comprehensionReport(messages: ChatTurn[]): ComprehensionReport {
     // Une phrase compte seulement si la réponse suit immédiatement (sans autre phrase entre les deux).
     if (message.role !== 'user' || next?.role !== 'assistant') continue;
     turns += 1;
-    const kind = classify(next.text);
+    const before = ordered[i - 1];
+    const correcting = before?.role === 'assistant' && PROPOSAL.test(before.text) && CORRECTION.test(message.text);
+    const kind = correcting ? 'corrected' : classify(next.text);
     if (kind) misses.push({ kind, text: message.text.length > 60 ? `${message.text.slice(0, 59)}…` : message.text });
     else understood += 1;
   }
 
   const percent = turns === 0 ? null : Math.round((understood / turns) * 100);
   const kinds = new Set(misses.map((miss) => miss.kind));
-  const advice = (['not-understood', 'no-amount', 'cancelled'] as MissKind[]).filter((kind) => kinds.has(kind)).map((kind) => ADVICE[kind]);
+  const advice = (['not-understood', 'no-amount', 'cancelled', 'corrected'] as MissKind[]).filter((kind) => kinds.has(kind)).map((kind) => ADVICE[kind]);
   if (percent !== null && percent < TARGET_PERCENT && advice.length === 0) {
     advice.push('Continue comme ça : chaque phrase bien comprise rapproche de 100 %.');
   }

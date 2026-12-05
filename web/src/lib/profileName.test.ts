@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayName, nameFromEmail } from './profileName';
+import { displayName, localPartOf, nameFromEmail } from './profileName';
 
 describe('nameFromEmail', () => {
   it('prend la partie avant @ et la met en forme', () => {
@@ -18,12 +18,27 @@ describe('nameFromEmail', () => {
   });
 });
 
+describe('localPartOf', () => {
+  it('ne garde que ce qui précède @', () => {
+    expect(localPartOf('fatou.bah@gmail.com')).toBe('fatou.bah');
+    expect(localPartOf(undefined)).toBe('');
+  });
+});
+
 describe('displayName', () => {
   it('préfère le prénom enregistré', () => {
-    expect(displayName('Awa', 'klyde@gmail.com')).toBe('Awa');
+    expect(displayName('Awa', 'klyde@gmail.com', { name: 'Klyde', forEmail: 'klyde@gmail.com' })).toBe('Awa');
   });
 
-  it("se rabat sur l'adresse quand le prénom manque", () => {
+  it("utilise le prénom proposé par l'IA pour la même adresse", () => {
+    expect(displayName(undefined, 'klydekushy@gmail.com', { name: 'Klyde', forEmail: 'klydekushy@gmail.com' })).toBe('Klyde');
+  });
+
+  it("ignore une suggestion faite pour une autre adresse", () => {
+    expect(displayName(undefined, 'nouvelle@gmail.com', { name: 'Klyde', forEmail: 'ancienne@gmail.com' })).toBe('Nouvelle');
+  });
+
+  it("se rabat sur l'adresse quand le prénom et la suggestion manquent", () => {
     expect(displayName('  ', 'fatou.bah@gmail.com')).toBe('Fatou');
     expect(displayName(undefined, undefined)).toBe('');
   });

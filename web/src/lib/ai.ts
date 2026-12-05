@@ -51,6 +51,11 @@ export function assistOnline(text: string, today: string): Promise<AiOutcome<Ass
   return call<AssistResult>('/v1/ai/assist', { text, today }, (data) => data.result as AssistResult | undefined);
 }
 
+// Prénom proposé à partir de la partie de l'adresse avant « @ » (rien d'autre n'est envoyé). Chaîne vide : aucun prénom trouvé.
+export function nameOnline(localPart: string): Promise<AiOutcome<string>> {
+  return call<string>('/v1/ai/name', { localPart }, (data) => (typeof data.name === 'string' ? data.name : undefined));
+}
+
 // Analyse du mois calculée par le serveur (descriptif, prédictif, prescriptif). Seuls des totaux agrégés partent.
 export function analysisOnline(request: AnalysisRequest): Promise<AiOutcome<AnalysisReport>> {
   return call<AnalysisReport>('/v1/analysis', request, (data) => data.analysis as AnalysisReport | undefined, ANALYSIS_TIMEOUT_MS);

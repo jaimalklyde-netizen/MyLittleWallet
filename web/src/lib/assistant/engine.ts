@@ -41,6 +41,8 @@ export interface EngineContext {
   typicalAmounts: Record<string, number>;
   /** Formule d'adresse de cette réponse : « ma chérie », « Titi », « love » ou « mon chaton ». */
   term: string;
+  /** Sens appris des corrections, par motif normalisé. */
+  learnedSenses?: Record<string, Sense>;
 }
 
 export interface Entry {
@@ -69,6 +71,8 @@ export interface Outcome {
   reply: string;
   options: string[];
   action?: Action;
+  /** Correction de sens à retenir pour ce motif (apprentissage). */
+  learn?: { key: string; sense: Sense };
 }
 
 // Réponse du moteur local quand il ne comprend pas : c'est le signal du repli vers l'assistant en ligne.
@@ -228,11 +232,20 @@ function lastExpense(transactions: Transaction[]): Transaction | undefined {
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
 }
 
+// Sens d'une correction : « c'est une entrée », « non, c'est une dépense ».
+function senseCorrection(tokens: string[]): Sense | undefined {
+  if (tokens.some((token) => ['entree', 'recu', 'revenu', 'salaire'].includes(token))) return 'entree';
+  if (tokens.some((token) => ['depense', 'paye', 'achete'].includes(token))) return 'depense';
+  return undefined;
+}
+
 function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
   switch (intent.kind) {
     case 'add': {
+      // Un sens déjà corrigé pour ce motif s'applique, sauf si la phrase dit elle-même le sens.
+      const learned = !intent.explicit && intent.space === 'personnel' ? ctx.learnedSenses?.[motifKey(intent.motif)] : undefined;
       const draft: Draft = {
-        type: intent.type,
+        type: learned ?? intent.type,
         amount: intent.amount,
         motif: intent.motif,
         date: shiftDate(ctx.today, intent.dayOffset),
@@ -326,7 +339,20 @@ function respondCore(text: string, pending: Pending, ctx: EngineContext): Outcom
 
     case 'validate': {
       if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, `Enregistré ✅ Merci, ${term} 💛`);
-      if (choice === 'no') return { pending: IDLE, reply: clarify, options: [] };
+      if (choice === 'no') {
+        // Correction : « non, c'est une entrée » ou « non, 50 000 ». La proposition est refaite, et le sens est retenu.
+        const sense = senseCorrection(tokens);
+        const found = findAmount(tokens);
+        if (sense === undefined && found === undefined) return { pending: IDLE, reply: clarify, options: [] };
+        const draft: Draft = {
+          ...pending.draft,
+          type: sense ?? pending.draft.type,
+          amount: found?.value ?? pending.draft.amount,
+        };
+        const outcome = finishDraft(draft, ctx);
+        const learnable = sense !== undefined && draft.space === 'personnel' && draft.motif !== '';
+        return learnable ? { ...outcome, learn: { key: motifKey(draft.motif), sense } } : outcome;
+      }
       return { pending, reply: `Tu confirmes, ${term} ? 💛`, options: ['Confirmer', 'Annuler'] };
     }
 
