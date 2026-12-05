@@ -10,6 +10,7 @@ import { isValidEmail } from '../lib/email';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
 import { enablePush, pushConfigured, pushSupported, type PushResult } from '../lib/push';
 import { getSyncSnapshot, requestSync, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
+import { queueEverything } from '../lib/sync/fullUpload';
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
@@ -420,7 +421,7 @@ function OnlineCopyCard() {
             ? `${pending} élément(s) en attente d’envoi au serveur.`
             : 'Aucun élément en attente d’envoi au serveur.'}
       </p>
-      <button type="button" className="btn-secondary" onClick={() => void requestSync()}>
+      <button type="button" className="btn-secondary" onClick={() => void queueEverything().then(() => requestSync())}>
         Envoyer maintenant
       </button>
     </section>
