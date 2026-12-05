@@ -4,7 +4,6 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { relaunchTour } from '../features/tour/GuidedTour';
 import { setBudget } from '../lib/budgetStore';
-import { buildBackup, downloadBackup } from '../lib/backup';
 import { GLOBAL_BUDGET_ID } from '../lib/budgets';
 import { categoriesOfSpace } from '../lib/spaces';
 import { isValidEmail } from '../lib/email';
@@ -243,7 +242,7 @@ export function Settings() {
         </p>
       </section>
 
-      <BackupCard />
+      <OnlineCopyCard />
 
       <section className="card list" aria-label="Gestion des données">
         <Link to="/categories" className="row row-button">
@@ -401,46 +400,22 @@ function BudgetField({ label, value, onSave }: { label: string; value: number; o
   );
 }
 
-// Sauvegarde : fichier Excel téléchargeable à tout moment, et état de l'envoi au serveur.
-function BackupCard() {
+// Copie en ligne : ce qui n'est pas encore parti vers le serveur (et la copie Google Sheets qui en découle).
+function OnlineCopyCard() {
   const pending = useLiveQuery(() => db.outbox.where('status').equals('pending').count(), [], 0);
   const refused = useLiveQuery(() => db.outbox.where('status').equals('failed').count(), [], 0);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-
-  async function save() {
-    setBusy(true);
-    setMessage('');
-    try {
-      const { bytes, filename } = await buildBackup();
-      downloadBackup(bytes, filename);
-      setMessage('Sauvegarde téléchargée.');
-    } catch {
-      setMessage('La sauvegarde a échoué. Réessaie.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
-    <section className="card" aria-labelledby="backup-title">
-      <h2 id="backup-title" className="section-title">
-        Sauvegarde
+    <section className="card" aria-labelledby="online-title">
+      <h2 id="online-title" className="section-title">
+        Copie en ligne
       </h2>
       <p className="muted">
-        Fichier Excel avec tout ce que cet appareil garde : mouvements, catégories, budgets, Mashia, assistant et réglages.
+        Chaque saisie est envoyée au serveur, qui tient une copie de secours dans une feuille Google. L’appareil reste la source principale.
       </p>
-      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void save()}>
-        Télécharger la sauvegarde Excel
-      </button>
-      {message && (
-        <p className="muted small" role="status">
-          {message}
-        </p>
-      )}
       <p className="muted small" role="status">
         {refused > 0
-          ? `${refused} élément(s) refusé(s) par le serveur : ils ne sont pas enregistrés en ligne. Télécharge la sauvegarde Excel.`
+          ? `${refused} élément(s) refusé(s) par le serveur : ils ne sont pas en ligne pour le moment.`
           : pending > 0
             ? `${pending} élément(s) en attente d’envoi au serveur.`
             : 'Aucun élément en attente d’envoi au serveur.'}
