@@ -1,5 +1,6 @@
 /**
- * Copie de secours MyLittleWallet. Le serveur envoie une copie complète du compte ; le script réécrit un onglet par tableau.
+ * Copie de secours MyLittleWallet. Le serveur envoie une copie complète de chaque compte ; le script réécrit,
+ * pour chaque compte, un onglet par tableau, préfixé par l'adresse du compte (« awa@x.fr · Mouvements »).
  * L'application ne lit jamais cette feuille : elle ne sert qu'en cas de perte ou de casse de l'appareil.
  *
  * Installation (une seule fois) :
@@ -24,10 +25,16 @@ function doPost(e) {
     return ContentService.createTextOutput('refusé');
   }
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const account = body.compte || 'compte';
   const tabs = body.tabs || {};
-  Object.keys(tabs).forEach((name) => writeTab(ss, name, tabs[name]));
-  writeTab(ss, 'Dernière copie', [{ 'copie le': body.exportedAt }]);
+  Object.keys(tabs).forEach((name) => writeTab(ss, tabName(account, name), tabs[name]));
+  writeTab(ss, tabName(account, 'Dernière copie'), [{ 'copie le': body.exportedAt }]);
   return ContentService.createTextOutput('ok');
+}
+
+// Nom d'onglet : compte · tableau. Les caractères interdits par Google Sheets sont remplacés, 100 caractères au plus.
+function tabName(account, name) {
+  return (account + ' · ' + name).replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 100);
 }
 
 // Réécrit l'onglet : en-têtes = toutes les clés rencontrées, une ligne par enregistrement.

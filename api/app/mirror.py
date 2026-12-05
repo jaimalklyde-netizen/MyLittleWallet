@@ -34,11 +34,15 @@ def tabs_from_pull(rows: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
     ]
     profile = rows.get("profile")
     settings: list[dict[str, Any]] = []
+    categories: list[dict[str, Any]] = []
     if profile:
+        payload = dict(profile.get("payload") or {})
+        categories = list(payload.pop("categories", None) or [])
         settings = [{"champ": "mise à jour", "valeur": profile.get("updatedAt")}]
-        settings += [{"champ": key, "valeur": value} for key, value in (profile.get("payload") or {}).items()]
+        settings += [{"champ": key, "valeur": value} for key, value in payload.items()]
     return {
         "Mouvements": list(rows.get("transactions", [])),
+        "Catégories": categories,
         "Budgets": list(rows.get("budgets", [])),
         "Mashia": mashia,
         "Enregistrements": records,
@@ -47,7 +51,8 @@ def tabs_from_pull(rows: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
 
 class SheetsMirror:
-    """Planifie et envoie les copies. `snapshot(user_id)` renvoie les onglets à écrire, lus au moment de l'envoi."""
+    """Planifie et envoie les copies. `snapshot(user_id)` renvoie les onglets à écrire, lus au moment de l'envoi.
+    Chaque copie porte l'adresse du compte : le script range les onglets par compte."""
 
     def __init__(
         self,
@@ -72,25 +77,26 @@ class SheetsMirror:
     def enabled(self) -> bool:
         return bool(self._url and self._token)
 
-    def schedule(self, user_id: str) -> None:
+    def schedule(self, user_id: str, account: str) -> None:
         """Demande une copie du compte. Sans effet si la copie est désactivée ou déjà prévue pour ce compte."""
         if not self.enabled or user_id in self._pending:
             return
         self._pending.add(user_id)
-        task = asyncio.get_running_loop().create_task(self._run(user_id))
+        task = asyncio.get_running_loop().create_task(self._run(user_id, account))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _run(self, user_id: str) -> None:
+    async def _run(self, user_id: str, account: str) -> None:
         await asyncio.sleep(self._delay)
         # Retiré avant la lecture : une modification arrivée pendant l'envoi planifie une nouvelle copie.
         self._pending.discard(user_id)
-        await self.push(user_id)
+        await self.push(user_id, account)
 
-    async def push(self, user_id: str) -> bool:
+    async def push(self, user_id: str, account: str) -> bool:
         """Envoie une copie complète du compte. Renvoie True si le script a confirmé l'écriture."""
         body = {
             "token": self._token,
+            "compte": account,
             "exportedAt": datetime.now(timezone.utc).isoformat(),
             "tabs": self._snapshot(user_id),
         }

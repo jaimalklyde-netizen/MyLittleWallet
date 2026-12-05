@@ -451,7 +451,7 @@ def create_app(
             await process_due(session, client, settings, now)
             session.commit()
         if result.accepted:
-            mirror.schedule(principal.user_id)
+            mirror.schedule(principal.user_id, principal.email)
         return {"accepted": result.accepted, "rejected": result.rejected, "serverTime": now.isoformat() + "Z"}
 
     @app.get("/v1/sync/pull")
@@ -474,7 +474,7 @@ def create_app(
                 raise HTTPException(status_code=413, detail="Réglages trop volumineux") from exc
             session.commit()
         if saved:
-            mirror.schedule(principal.user_id)
+            mirror.schedule(principal.user_id, principal.email)
         return {"saved": saved}
 
     @app.get("/v1/sync/status")
