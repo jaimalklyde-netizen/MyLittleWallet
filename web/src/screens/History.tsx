@@ -7,6 +7,7 @@ import { historyDocument, shortDate } from '../lib/exports';
 import { normalizeMotif } from '../lib/normalize';
 import { buildPdf } from '../lib/pdf';
 import { allOperations, operationSpaceOf, spaceInfo } from '../lib/spaces';
+import { priceAdvice } from '../lib/unitPrice';
 import { daysBetween } from '../lib/stats';
 import { PdfExport } from '../ui/PdfExport';
 import { Sheet } from '../ui/Sheet';
@@ -124,6 +125,15 @@ export function History({ onEdit }: { onEdit: (tx: Transaction) => void }) {
                   <div className="row-main">
                     <p className="row-label">{t.motif}</p>
                     <p className="row-sub muted">{rowSubtitle(t, t.categoryId ? (categoryName.get(t.categoryId) ?? '') : '')}</p>
+                    {/* Conseil d'optimisation de la carte : seulement quand une économie est chiffrée. */}
+                    {(() => {
+                      const advice = priceAdvice(t, all);
+                      return advice?.kind === 'cheaper' ? (
+                        <p className="tip-line">
+                          <span className="tip-saving">Économie possible : {formatGNF(advice.saving)}</span>
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
                   <p className={`num ${t.type === 'entree' ? 'income' : 'expense'}`}>
                     {t.type === 'entree' ? '+' : '−'} {formatGNF(t.amount)}

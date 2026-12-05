@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from app.ai.router import AIRouter, ModelSpec
-from app.ai.schemas import validate_assist, validate_recommendations
+from app.ai.schemas import validate_assist, validate_name, validate_recommendations
 from tests.conftest import build, make_settings
 
 
@@ -221,3 +221,23 @@ def test_endpoints_answer_unavailable_without_keys() -> None:
         assert response.json() == {"available": False}
         health = h.client.get("/v1/health").json()
         assert health["features"]["ai"] is False
+
+
+def test_name_validator_keeps_only_name_like_text() -> None:
+    assert validate_name({"name": "Klydekushy"}) == "Klydekushy"
+    assert validate_name({"name": "Marie-Claire"}) == "Marie-Claire"
+    assert validate_name({"name": ""}) == ""
+    for bad in ({"name": "k2"}, {"name": "A"}, {"name": "Bébé 💛"}, {"name": "x" * 30}, {}):
+        with pytest.raises(ValueError):
+            validate_name(bad)
+
+
+def test_name_endpoint_answers_unavailable_without_keys() -> None:
+    h = build(make_settings())
+    with h.client:
+        token = "t" * 43
+        assert h.client.post("/v1/device/register", headers={"X-Device-Token": token}).status_code == 200
+        response = h.client.post("/v1/ai/name", json={"localPart": "klydekushy"}, headers={"X-Device-Token": token})
+        assert response.json() == {"available": False}
+        bad = h.client.post("/v1/ai/name", json={"localPart": "a@b"}, headers={"X-Device-Token": token})
+        assert bad.status_code == 422

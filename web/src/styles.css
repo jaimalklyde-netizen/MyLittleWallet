@@ -144,6 +144,11 @@ button {
   margin: 8px 0 14px;
 }
 
+/* Place réservée aux boutons flottants du haut (assistant, recharger) : le titre ne passe jamais dessous. */
+.app .title {
+  padding-right: 104px;
+}
+
 .section-title {
   font-size: 17px;
   font-weight: 600;
@@ -356,6 +361,7 @@ html:has(.sheet[open]) {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: calc(16px + env(safe-area-inset-bottom));
@@ -392,21 +398,22 @@ html:has(.sheet[open]) {
 }
 
 /* Assistant : bouton micro dans l'en-tête, conversation et saisie. */
+/* Boutons flottants du haut : plein accent et anneau clair, pour rester visibles sur les cartes blanches. */
 .assistant-button,
 .reload-button {
   position: fixed;
   top: calc(12px + env(safe-area-inset-top));
   right: 16px;
   z-index: 11;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border: 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--card);
-  color: var(--accent);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: 0 0 0 2px var(--card), 0 4px 14px rgba(0, 0, 0, 0.22);
 }
 
 /* Juste à gauche du bouton de l'assistant. */
@@ -433,6 +440,8 @@ html:has(.sheet[open]) {
 
 .bubble p {
   margin: 0;
+  /* Les réponses de l'assistant gardent leurs sauts de ligne (astuces, conversion). */
+  white-space: pre-line;
 }
 
 .bubble-user {
@@ -623,8 +632,12 @@ a.row-button {
 
 .field-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
+}
+
+.field-row > * {
+  min-width: 0;
 }
 
 .search {
@@ -784,6 +797,7 @@ a.row-button {
 .form-body {
   flex: 1 1 auto;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: 12px;
@@ -834,20 +848,28 @@ a.row-button {
 .options-step {
   display: flex;
   flex-direction: column;
+  animation: step-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+/* En-tête de l'étape : Retour à gauche, titre centré sur la largeur de la feuille. */
 .step-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   margin-bottom: 10px;
 }
 
+.step-head .link-button {
+  justify-self: start;
+}
+
 .step-title {
+  grid-column: 2;
   margin: 0;
   font-size: 17px;
   font-weight: 600;
+  text-align: center;
 }
 
 /* Options secondaires repliées : une seule ligne cliquable, sans marqueur natif. */
@@ -924,6 +946,47 @@ a.row-button {
 .btn-secondary {
   background: var(--fill);
   color: var(--accent);
+}
+
+/* Bouton d'export unique : texte noir (texte principal) sur carte blanche, contour fin. */
+.export-card {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--sep);
+}
+
+.export-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.export-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.export-choice {
+  width: 100%;
+  min-height: 52px;
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .btn-danger {
@@ -1773,8 +1836,9 @@ a.chip {
 /* Rappel quotidien : ce qui manque pour une utilisation complète. */
 .reminder-card {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   padding: 12px 14px;
   margin-bottom: 12px;
   border-radius: 16px;
@@ -1786,7 +1850,209 @@ a.chip {
   font-size: 15px;
 }
 
+.reminder-card .carousel {
+  margin: 0;
+}
+
+.reminder-card > .link-button {
+  align-self: flex-start;
+}
+
 /* Machia : boutons d'action compacts, côte à côte. */
 .actions.actions-row > button {
   flex: 0 0 auto;
+}
+
+/* ---------- Mouvements Apple : appui, ouvertures et fermetures ---------- */
+/* L'échelle passe par la propriété « scale » (et non « transform ») : le bouton « + » garde son centrage. */
+button:not(:disabled),
+a.chip,
+a.row-button,
+.tab {
+  transition:
+    scale 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 220ms ease,
+    color 220ms ease,
+    opacity 220ms ease,
+    box-shadow 220ms ease;
+}
+
+button:not(:disabled):active,
+a.chip:active,
+a.row-button:active {
+  scale: 0.97;
+}
+
+/* Feuille fermée : elle descend (feuille du bas) ou se réduit (fenêtre centrée) avant de disparaître. */
+.sheet.is-closing {
+  animation: sheet-out 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes sheet-out {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+/* Fenêtre centrée (export PDF) : apparition en zoom léger, sans glissement. */
+.sheet.sheet-center {
+  inset: 50% auto auto 50%;
+  width: min(calc(100vw - 32px), 380px);
+  max-height: min(80dvh, calc(var(--app-vh, 100dvh) - 32px));
+  padding: 16px 18px;
+  border-radius: 22px;
+  translate: -50% -50%;
+  animation: dialog-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sheet.sheet-center.is-closing {
+  animation: dialog-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.sheet.sheet-center .sheet-handle {
+  display: none;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes dialog-out {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+/* Étape « Plus d'options » : fondu et légère remontée verticale. */
+@keyframes step-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+/* ---------- Cartes à faire défiler : flèches en bas, une carte à la fois ---------- */
+.carousel {
+  margin-bottom: 14px;
+}
+
+.carousel-slide {
+  animation: step-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.carousel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.carousel-arrow {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--fill);
+  color: var(--accent);
+}
+
+.carousel-arrow:disabled {
+  opacity: 0.35;
+}
+
+.carousel-count {
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Assistant : lecture et pause par message ---------- */
+.bubble-tools {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.bubble-user .bubble-tools {
+  justify-content: flex-end;
+}
+
+.bubble-user .icon-button {
+  color: var(--accent-text);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.bubble-tools .icon-button-small[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* ---------- Conseils de prix et compréhension ---------- */
+.tip-line {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+
+.tip-saving {
+  color: var(--income);
+  font-weight: 600;
+}
+
+.meter {
+  height: 8px;
+  margin: 8px 0 4px;
+  border-radius: 4px;
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+  transition: width 400ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.quantity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.quantity-row .segmented {
+  margin-bottom: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carousel-slide,
+  .options-step,
+  .sheet.sheet-center {
+    animation: none;
+  }
 }

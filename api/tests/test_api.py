@@ -184,3 +184,29 @@ def test_app_without_origin_sets_no_cors(tmp_path) -> None:  # noqa: ANN001
     with TestClient(create_app(cfg, start_background=False)) as client:
         response = client.get("/v1/health", headers={"Origin": ORIGIN})
         assert "access-control-allow-origin" not in response.headers
+
+
+def test_quantity_and_unit_are_kept_with_the_transaction(registered: tuple[Harness, str]) -> None:
+    harness, token = registered
+    tx_id = str(uuid.uuid4())
+    event = tx_event(tx_id)
+    event["payload"].update({"quantity": 1500, "unit": "g"})
+    response = harness.client.post("/v1/sync/events", json={"events": [event]}, headers=harness.auth(token)).json()
+    assert response["accepted"] == [event["id"]]
+    from app.db import TransactionCopy
+    from sqlalchemy import select
+
+    with harness.client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+        row = session.scalar(select(TransactionCopy).where(TransactionCopy.id == tx_id))
+        assert row is not None
+        assert row.payload["quantity"] == 1500
+        assert row.payload["unit"] == "g"
+
+
+def test_unknown_unit_is_rejected(registered: tuple[Harness, str]) -> None:
+    harness, token = registered
+    event = tx_event(str(uuid.uuid4()))
+    event["payload"].update({"quantity": 2, "unit": "kg"})
+    response = harness.client.post("/v1/sync/events", json={"events": [event]}, headers=harness.auth(token)).json()
+    assert response["accepted"] == []
+    assert response["rejected"][0]["id"] == event["id"]

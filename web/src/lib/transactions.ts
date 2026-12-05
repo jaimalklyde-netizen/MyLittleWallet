@@ -1,4 +1,4 @@
-import { db, type Space, type Transaction, type TxType } from '../db';
+import { db, type QuantityUnit, type Space, type Transaction, type TxType } from '../db';
 import { localDate } from '../format';
 import { enqueueEvent } from './sync/outbox';
 import { enqueueRecord } from './sync/records';
@@ -25,6 +25,16 @@ export interface NewTransaction {
   note?: string;
   space?: Space;
   location?: TransactionLocation;
+  /** Quantité entière et unité (pièces ou grammes). Absente : pas de quantité enregistrée. */
+  quantity?: number;
+  unit?: QuantityUnit;
+}
+
+// Quantité entière et unité : seulement si la quantité est positive (sinon, rien n'est enregistré).
+function quantityFields(quantity: number | undefined, unit: QuantityUnit | undefined): Partial<Pick<Transaction, 'quantity' | 'unit'>> {
+  const whole = quantity === undefined ? 0 : Math.round(quantity);
+  if (whole <= 0) return { quantity: undefined, unit: undefined };
+  return { quantity: whole, unit: unit ?? 'unite' };
 }
 
 function nowTime(): string {
@@ -53,6 +63,7 @@ export async function createTransaction(input: NewTransaction): Promise<string> 
     note: input.note?.trim() || undefined,
     space: input.space ?? 'personnel',
     ...(input.location ? { lat: input.location.lat, lon: input.location.lon, geoAccuracy: input.location.accuracy } : {}),
+    ...quantityFields(input.quantity, input.unit),
     createdAt: now,
     updatedAt: now,
     syncStatus: 'pending',
@@ -76,6 +87,8 @@ export async function updateTransaction(id: string, patch: Partial<NewTransactio
   if (patch.date !== undefined) changes.date = patch.date;
   if (patch.paymentMode !== undefined) changes.paymentMode = patch.paymentMode || undefined;
   if (patch.note !== undefined) changes.note = patch.note.trim() || undefined;
+  // Quantité : une clé présente (même vide) remplace la valeur enregistrée ; undefined l'efface.
+  if ('quantity' in patch || 'unit' in patch) Object.assign(changes, quantityFields(patch.quantity, patch.unit));
   await db.transaction('rw', db.transactions, db.outbox, async () => {
     await db.transactions.update(id, changes);
     await queueTransaction(id, 'update');

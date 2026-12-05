@@ -57,6 +57,9 @@ class TransactionPayload(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lon: float | None = Field(default=None, ge=-180, le=180)
     geoAccuracy: int | None = Field(default=None, ge=0, le=100_000)
+    # Quantité entière (pièces ou grammes) et unité, facultatives.
+    quantity: int | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    unit: Literal["unite", "g"] | None = None
 
 
 class BudgetPayload(BaseModel):

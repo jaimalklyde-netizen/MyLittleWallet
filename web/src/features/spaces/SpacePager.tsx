@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react';
-import { Link } from 'react-router';
 import type { OperationSpace, Transaction } from '../../db';
 import { formatGNF } from '../../format';
 import { SPACES, spaceBalance } from '../../lib/spaces';
@@ -59,9 +58,6 @@ export function SpacePager({
             {space.label}
           </button>
         ))}
-        <Link to="/mashia" className="chip">
-          Mashia
-        </Link>
       </div>
 
       <div

@@ -181,14 +181,17 @@ export function ValueTable({
   rows,
   openLabel = 'Voir les valeurs',
   closeLabel = 'Masquer les valeurs',
+  defaultOpen = false,
 }: {
   caption: string;
   head: string[];
   rows: string[][];
   openLabel?: string;
   closeLabel?: string;
+  /** Tableau déplié dès l'affichage (valeurs visibles par défaut). */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   return (
     <div className="chart-table">

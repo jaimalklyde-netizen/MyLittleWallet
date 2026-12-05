@@ -27,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .admin import admin_metrics
 from .ai.router import AIRouter, load_models
-from .ai.schemas import validate_assist, validate_narration, validate_recommendations
+from .ai.schemas import validate_assist, validate_name, validate_narration, validate_recommendations
 from .analysis import BudgetFigure, CategoryFigure, MonthFigure, Snapshot, build_report, collect_numbers, days_in, narration_facts
 from .auth import (
     OTP_REQUEST_LIMIT,
@@ -63,6 +63,7 @@ HEALTH_CHECK_SECONDS = 600
 SYNC_LIMIT = (120, 60.0)  # appels par minute et par compte
 AI_LIMIT = (30, 3600.0)  # appels par heure et par compte
 AI_RECOMMENDATION_LIMIT = (10, 3600.0)
+AI_NAME_LIMIT = (30, 3600.0)  # prénoms proposés par heure et par compte
 ANALYSIS_LIMIT = (20, 3600.0)  # analyses du mois par heure et par compte
 PUSH_LIMIT = (60, 3600.0)  # envois par heure et par compte
 DOCUMENT_LIMIT = (20, 86400.0)  # documents (PDF) envoyés par jour et par compte
@@ -76,6 +77,13 @@ SYSTEM_ASSIST = (
     "Une dépense ou une entrée a un montant entier. Une question donne kind answer. Sinon kind unknown. "
     "Dans le champ answer, tutoie toujours la personne et appelle-la « ma chérie », « Titi », « love » ou « mon chaton », en variant d'une réponse à l'autre, avec un ou deux emojis adaptés (💛, 📊, 🤔). "
     "Le champ motif reste sans emoji."
+)
+# Seule la partie de l'adresse avant « @ » est envoyée : jamais le domaine, jamais le reste du compte.
+SYSTEM_NAME = (
+    "Tu proposes le prénom d'une personne à partir de la partie d'une adresse email située avant le @. "
+    "Réponds uniquement en JSON : {\"name\": \"Prénom\"}. "
+    "Le prénom commence par une majuscule, ne contient ni chiffre, ni emoji, ni mot technique. "
+    "Si la partie ne ressemble pas à un prénom, réponds {\"name\": \"\"}."
 )
 SYSTEM_RECOMMENDATIONS = (
     "Tu proposes des conseils d'économie pour un budget personnel, en français, sans emoji. "
@@ -129,6 +137,10 @@ class OtpVerifyBody(BaseModel):
 class AssistBody(BaseModel):
     text: str = Field(min_length=1, max_length=200)
     today: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class NameBody(BaseModel):
+    localPart: str = Field(min_length=1, max_length=64, pattern=r"^[^@\s]+$")
 
 
 class CategoryTotal(BaseModel):
@@ -599,6 +611,22 @@ def create_app(
         if result is None:
             return {"available": False}
         return {"available": True, "result": result}
+
+    @app.post("/v1/ai/name")
+    async def ai_name(body: NameBody, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
+        rate_limit(request, "ai-name", AI_NAME_LIMIT, principal)
+        rt: AIRouter = request.app.state.router
+        if not rt.is_available("json"):
+            return {"available": False}
+        result = await rt.ask_json(
+            task="name",
+            system=SYSTEM_NAME,
+            user=f"Partie avant @ : {body.localPart}",
+            validator=validate_name,
+        )
+        if result is None:
+            return {"available": False}
+        return {"available": True, "name": result}
 
     @app.post("/v1/ai/recommendations")
     async def ai_recommendations(body: RecommendationsBody, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:

@@ -3,8 +3,17 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { db, type AssistantMessage } from '../../db';
 import { localDate } from '../../format';
-import { EXAMPLES, NOT_UNDERSTOOD, respond, type Action, type EngineContext, type Pending } from '../../lib/assistant/engine';
-import { isSpeechInputSupported, isSpeechOutputSupported, listenOnce, speak } from '../../lib/assistant/speech';
+import { EXAMPLES, NOT_UNDERSTOOD, respond, type Action, type EngineContext, type Learning, type Pending } from '../../lib/assistant/engine';
+import {
+  isSpeechInputSupported,
+  isSpeechOutputSupported,
+  listenOnce,
+  pauseSpeaking,
+  resumeSpeaking,
+  speak,
+  stopSpeaking,
+} from '../../lib/assistant/speech';
+import { comprehensionReport } from '../../lib/assistant/comprehension';
 import { termAt } from '../../lib/assistant/terms';
 import { assistOnline } from '../../lib/ai';
 import { logout } from '../../lib/auth';
@@ -112,6 +121,39 @@ function awaitsConfirmation(pending: Pending): boolean {
   return pending.kind === 'validate' || pending.kind === 'duplicate' || pending.kind === 'delete';
 }
 
+// Score de compréhension : pourcentage vers 100 %, conseils et phrases à revoir. Calculé sur l'appareil.
+function ComprehensionCard({ report, learned }: { report: ReturnType<typeof comprehensionReport>; learned: number }) {
+  return (
+    <section className="card" aria-labelledby="comprehension-title">
+      <h2 id="comprehension-title" className="section-title">
+        Compréhension de l’assistant
+      </h2>
+      <p className="muted small">Mots appris de tes corrections : {learned}</p>
+      {report.percent === null ? (
+        <p className="muted">Pas encore assez d’échanges pour un score. Écris quelques phrases 💛</p>
+      ) : (
+        <>
+          <p className="stat num">{report.percent} %</p>
+          <div className="meter" role="progressbar" aria-label="Compréhension de l’assistant" aria-valuemin={0} aria-valuemax={100} aria-valuenow={report.percent}>
+            <span style={{ width: `${report.percent}%` }} />
+          </div>
+          <p className="muted small">
+            {report.understood} phrase{report.understood > 1 ? 's' : ''} sur {report.turns} comprise{report.understood > 1 ? 's' : ''}. Objectif : 100 %.
+          </p>
+          {report.advice.map((line) => (
+            <p key={line} className="tip-line">
+              {line}
+            </p>
+          ))}
+          {report.misses.length > 0 && (
+            <p className="muted small">Phrases à revoir : {report.misses.map((miss) => `« ${miss.text} »`).join(', ')}</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -131,8 +173,16 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const conversations = useMemo(() => summarizeConversations(everything), [everything]);
   const lines: AssistantMessage[] =
     stored.length > 0 ? stored : [{ conversation, role: 'assistant', text: greeting(termAt(0)), createdAt: '' }];
-  // Formule d'adresse de la prochaine réponse : elle tourne d'une réponse à l'autre.
-  const term = termAt(stored.length);
+  // Formule d'adresse : le surnom donné par l'utilisateur, sinon elle tourne d'une réponse à l'autre.
+  const term = profile?.assistantNickname || termAt(stored.length);
+  // Score de compréhension (local) : tous les échanges, toutes conversations confondues.
+  const comprehension = useMemo(() => comprehensionReport(everything), [everything]);
+  // Mots appris : sens ou espace corrigés, et motifs dont la catégorie a été corrigée.
+  const learnedCount = new Set([
+    ...Object.keys(profile?.assistantLearned?.senses ?? {}),
+    ...Object.keys(profile?.assistantLearned?.spaces ?? {}),
+    ...lexicon.filter((entry) => entry.corrections > 0).map((entry) => entry.key),
+  ]).size;
 
   const speechAvailable = isSpeechInputSupported();
   const [pending, setPending] = useState<Pending>({ kind: 'idle' });
@@ -144,8 +194,34 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const [loggingOut, setLoggingOut] = useState(false);
   const stopListening = useRef<(() => void) | null>(null);
   const logEnd = useRef<HTMLDivElement>(null);
+  // Message en cours de lecture (identifiant de ligne) et son état pause.
+  const [playing, setPlaying] = useState<{ key: string; paused: boolean } | null>(null);
 
   useEffect(() => () => stopListening.current?.(), []);
+  useEffect(() => () => stopSpeaking(), []);
+
+  // Lecture d'un message, ou pause / reprise si c'est déjà celui-là.
+  function togglePlayback(key: string, text: string) {
+    if (playing?.key === key) {
+      if (playing.paused) {
+        resumeSpeaking();
+        setPlaying({ key, paused: false });
+      } else {
+        pauseSpeaking();
+        setPlaying({ key, paused: true });
+      }
+      return;
+    }
+    speak(text, () => setPlaying((current) => (current?.key === key ? null : current)));
+    setPlaying({ key, paused: false });
+  }
+
+  // Lecture automatique des réponses (réglage) : même état que le bouton, sans clé de message.
+  function autoRead(text: string) {
+    if (profile?.assistantSpeak !== true) return;
+    speak(text, () => setPlaying((current) => (current?.key === 'auto' ? null : current)));
+    setPlaying({ key: 'auto', paused: false });
+  }
 
   // Le dernier message reste visible.
   useEffect(() => {
@@ -161,6 +237,18 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       await enqueueRecord('assistantMessage', uid, createdAt, { uid, conversation: conversationId, role, text, createdAt });
     });
     void requestSync();
+  }
+
+  // Corrections retenues : sens et espace du motif (profil, local) s'appliquent aux prochaines phrases ;
+  // la catégorie va dans le lexique personnel, qui sert déjà aux suggestions et se synchronise.
+  async function learnFrom(learn: Learning) {
+    const current = (await db.profile.get('me'))?.assistantLearned;
+    if (learn.sense || learn.space) {
+      const senses = learn.sense ? { ...(current?.senses ?? {}), [learn.key]: learn.sense } : current?.senses ?? {};
+      const spaces = learn.space ? { ...(current?.spaces ?? {}), [learn.key]: learn.space } : current?.spaces;
+      await db.profile.update('me', { assistantLearned: { senses, spaces } });
+    }
+    if (learn.categoryId) await learnFromChoice(learn.key, learn.categoryId, learn.suggestedFirst);
   }
 
   async function reply(text: string, next: string[]) {
@@ -197,6 +285,16 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       });
       return;
     }
+    if (action.type === 'set-nickname') {
+      await db.profile.update('me', { assistantNickname: action.name });
+      return;
+    }
+    if (action.type === 'stop') {
+      stopSpeaking();
+      stopVoice();
+      setPlaying(null);
+      return;
+    }
     navigate(action.route);
     onClose();
   }
@@ -213,8 +311,11 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       lexicon,
       typicalAmounts: profile?.typicalAmounts ?? {},
       term,
+      learnedSenses: profile?.assistantLearned?.senses ?? {},
+      learnedSpaces: profile?.assistantLearned?.spaces ?? {},
     };
     const outcome = respond(text, pending, context);
+    if (outcome.learn) void learnFrom(outcome.learn);
     setInput('');
     setOptions([]);
     await append('user', text);
@@ -223,7 +324,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     if (outcome.reply !== NOT_UNDERSTOOD || !apiUrlConfigured()) {
       await reply(outcome.reply, outcome.options);
       setPending(outcome.pending);
-      if (profile?.assistantSpeak === true) speak(outcome.reply);
+      autoRead(outcome.reply);
       void apply(outcome.action);
       return;
     }
@@ -258,7 +359,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     }
     await reply(answer, next);
     setPending(following);
-    if (profile?.assistantSpeak === true) speak(answer);
+    autoRead(answer);
     void apply(action);
   }
 
@@ -343,6 +444,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             <Icon name="plus" size={20} />
           </button>
         </div>
+        <ComprehensionCard report={comprehension} learned={learnedCount} />
         <ul className="conversation-list" aria-label="Conversations précédentes">
           {conversations.length === 0 && <li className="muted small">Pas encore de conversation 💛</li>}
           {conversations.map((item) => (
@@ -380,6 +482,11 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       </div>
 
       {!speechAvailable && <p className="muted small">{NO_VOICE}</p>}
+      {comprehension.percent !== null && (
+        <p className="muted small" role="status">
+          Compréhension : {comprehension.percent} % · objectif 100 %
+        </p>
+      )}
 
       {confirmLogout && (
         <div role="alertdialog" aria-labelledby="assistant-logout-question" className="assistant-confirm">
@@ -398,16 +505,25 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       <div className="assistant-log" aria-live="polite">
         {lines.map((line, index) => {
           const isLast = index === lines.length - 1;
+          const key = line.seq !== undefined ? `seq-${line.seq}` : `greeting-${index}`;
+          const current = playing?.key === key ? playing : null;
           return (
-            <div key={line.seq ?? `greeting-${index}`} className={line.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
+            <div key={key} className={line.role === 'user' ? 'bubble bubble-user' : 'bubble bubble-assistant'}>
               <p>{line.text}</p>
               <div className="bubble-tools">
                 <button type="button" className="icon-button icon-button-small" aria-label="Copier ce message" title="Copier" onClick={() => void copyMessage(line.text)}>
                   <Icon name="copy" size={16} />
                 </button>
                 {isSpeechOutputSupported() && (
-                  <button type="button" className="icon-button icon-button-small" aria-label="Écouter ce message" title="Écouter" onClick={() => speak(line.text)}>
-                    <Icon name="speaker" size={16} />
+                  <button
+                    type="button"
+                    className={`icon-button icon-button-small${current ? ' is-playing' : ''}`}
+                    aria-pressed={current !== null && !current.paused}
+                    aria-label={current && !current.paused ? 'Mettre la lecture en pause' : current ? 'Reprendre la lecture' : 'Écouter ce message'}
+                    title={current && !current.paused ? 'Pause' : current ? 'Reprendre' : 'Écouter'}
+                    onClick={() => togglePlayback(key, line.text)}
+                  >
+                    <Icon name={current && !current.paused ? 'pause' : 'play'} size={16} />
                   </button>
                 )}
               </div>

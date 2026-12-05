@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { db, type Category } from '../db';
 
 // Gestion des catégories : ajout, archivage. Les catégories archivées restent visibles dans l'historique.
@@ -26,6 +27,9 @@ export function Categories() {
 
   return (
     <>
+      <Link to="/reglages" className="back-link">
+        ‹ Réglages
+      </Link>
       <h1 className="title">Catégories</h1>
 
       {groups.map((group) => (

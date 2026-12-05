@@ -14,6 +14,7 @@ import {
   WEEKDAY_LABELS,
 } from '../lib/analysis';
 import { effectiveBudgets } from '../lib/budgets';
+import { monthlyPlan } from '../lib/monthlyPlan';
 import { previousMonth, recommendations } from '../lib/optimize';
 import { activeTransactions, inMonth, sumByType } from '../lib/stats';
 import { BarChart, LineChart, ValueTable } from '../ui/Charts';
@@ -37,6 +38,8 @@ export function Analyse() {
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
+  const charges = useLiveQuery(() => db.mashiaCharges.toArray(), [], []);
+  const purchases = useLiveQuery(() => db.mashiaPurchases.toArray(), [], []);
 
   const ranked = topMotifs(expensesInRange(all, range, today), 10);
   const monthly = inMonth(activeTransactions(all), month);
@@ -51,6 +54,9 @@ export function Analyse() {
   });
 
   const weekday = spendingByWeekday(all, month);
+  // Plan du mois : objectif de baisse par poste (toutes les sorties d'argent, espaces et Mashia compris).
+  const plan = monthlyPlan({ transactions: all, categories, charges, purchases }, month);
+  const planRatio = plan && plan.targetTotal > 0 ? plan.spentTotal / plan.targetTotal : 0;
 
   // Solde cumulé : mois courant jusqu'à aujourd'hui, mois précédent en entier.
   const span = Math.max(daysIn(month), daysIn(previous));
@@ -67,6 +73,34 @@ export function Analyse() {
         ‹ Accueil
       </Link>
       <h1 className="title">Analyse</h1>
+
+      {plan && (
+        <section className="card" aria-labelledby="plan-title">
+          <h2 id="plan-title" className="section-title">
+            Plan du mois
+          </h2>
+          <p className="stat num">−{plan.reductionPercent} %</p>
+          <p>
+            Objectif : {formatGNF(plan.targetTotal)} de dépenses, contre {formatGNF(plan.baselineTotal)} le mois précédent. Économie visée :{' '}
+            {formatGNF(plan.savingTotal)}.
+          </p>
+          <div className={`progress${planRatio > 1 ? ' over' : ''}`} role="progressbar" aria-label="Dépenses du mois par rapport à l’objectif" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, planRatio) * 100)}>
+            <span style={{ width: `${Math.min(1, planRatio) * 100}%` }} />
+          </div>
+          <p className="muted small">
+            Dépensé ce mois : {formatGNF(plan.spentTotal)} sur {formatGNF(plan.targetTotal)}.
+          </p>
+          <ValueTable
+            defaultOpen
+            caption="Objectifs par poste"
+            head={['Poste', 'Objectif', 'Dépensé', 'Baisse visée']}
+            rows={plan.lines.map((line) => [line.name, formatGNF(line.target), formatGNF(line.spent), line.fixed ? 'fixe' : `${Math.round(line.rate * 100)} %`])}
+          />
+          <p className="muted small">
+            Baisse visée entre 10 % et 50 % par poste, selon son poids le mois précédent. Les remboursements de dette et les charges Mashia récurrentes restent au niveau du mois précédent (fixe). L’épargne n’est pas comptée. Le plan propose, il n’impose rien.
+          </p>
+        </section>
+      )}
 
       <section className="card" aria-labelledby="top-title">
         <h2 id="top-title" className="section-title">

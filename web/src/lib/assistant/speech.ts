@@ -96,3 +96,12 @@ export function stopSpeaking(): void {
   if (!isSpeechOutputSupported()) return;
   window.speechSynthesis.cancel();
 }
+
+// Pause et reprise de la lecture en cours (bouton pause d'un message). Sans effet si rien ne se lit.
+export function pauseSpeaking(): void {
+  if (isSpeechOutputSupported()) window.speechSynthesis.pause();
+}
+
+export function resumeSpeaking(): void {
+  if (isSpeechOutputSupported()) window.speechSynthesis.resume();
+}

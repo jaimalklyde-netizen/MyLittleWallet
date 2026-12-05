@@ -49,9 +49,25 @@ describe('Sheet', () => {
         <p>x</p>
       </Sheet>,
     );
-    expect(dialogElement().open).toBe(false);
+    // La feuille se referme après son animation de sortie (voir CLOSE_MS).
+    await waitFor(() => expect(dialogElement().open).toBe(false));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('garde son contenu affiché pendant la fermeture, même si le parent le retire', async () => {
+    const { rerender } = render(
+      <Sheet open title="T" onClose={() => {}}>
+        <p>contenu visible</p>
+      </Sheet>,
+    );
+    rerender(
+      <Sheet open={false} title="T" onClose={() => {}}>
+        {null}
+      </Sheet>,
+    );
+    expect(screen.getByText('contenu visible')).toBeTruthy();
+    await waitFor(() => expect(dialogElement().open).toBe(false));
   });
 
   it('se rouvre après une fermeture native restée sans effet sur le parent', () => {

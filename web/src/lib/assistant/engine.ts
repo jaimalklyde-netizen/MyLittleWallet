@@ -1,11 +1,13 @@
-import type { Category, LexiconEntry, OperationSpace, Transaction } from '../../db';
+import type { Category, LearnedSpace, LexiconEntry, OperationSpace, Transaction } from '../../db';
 import { formatDayLabel, formatGNF, localDate } from '../../format';
-import { motifKey } from '../normalize';
+import { motifKey, normalizeMotif } from '../normalize';
 import { activeTransactions, inMonth, sumByType } from '../stats';
 import { suggestCategories } from '../suggest';
 import { categoriesOfSpace, spaceInfo } from '../spaces';
 import { findAmount, tokenize } from './numbers';
 import { parseUtterance, type Intent, type Period, type Sense } from './parse';
+import { conversionNote, convertForeign, isConversionOnly, type Conversion } from './currency';
+import { tipAfterExpense, tipAfterMonth } from './tips';
 
 // Moteur de dialogue de l'assistant : fonction pure. L'interface exécute les actions renvoyées.
 // Règles : rien n'est enregistré sans confirmation explicite (« Confirmer » ou « oui »). Jamais de devinette silencieuse.
@@ -17,6 +19,8 @@ export interface Draft {
   motif: string;
   date: string;
   space: OperationSpace;
+  /** Catégorie choisie par l'utilisateur dans la conversation (prime sur la suggestion). */
+  categoryId?: string;
 }
 
 export type Pending =
@@ -25,7 +29,8 @@ export type Pending =
   | { kind: 'small'; draft: Draft; small: number; big: number }
   | { kind: 'validate'; draft: Draft }
   | { kind: 'duplicate'; draft: Draft }
-  | { kind: 'delete'; transactionId: string };
+  | { kind: 'delete'; transactionId: string }
+  | { kind: 'nickname' };
 
 export interface EngineContext {
   /** Aujourd'hui, AAAA-MM-JJ. */
@@ -38,6 +43,10 @@ export interface EngineContext {
   typicalAmounts: Record<string, number>;
   /** Formule d'adresse de cette réponse : « ma chérie », « Titi », « love » ou « mon chaton ». */
   term: string;
+  /** Sens appris des corrections, par motif normalisé. */
+  learnedSenses?: Record<string, Sense>;
+  /** Espace appris des corrections, par motif normalisé. */
+  learnedSpaces?: Record<string, LearnedSpace>;
 }
 
 export interface Entry {
@@ -55,13 +64,29 @@ export interface Entry {
 export type Action =
   | { type: 'save'; entry: Entry }
   | { type: 'delete'; transactionId: string }
-  | { type: 'navigate'; route: string };
+  | { type: 'navigate'; route: string }
+  /** Surnom donné par l'utilisateur, utilisé désormais pour s'adresser à lui. */
+  | { type: 'set-nickname'; name: string }
+  /** « Arrête » : l'assistant se tait et cesse d'écouter. */
+  | { type: 'stop' };
 
 export interface Outcome {
   pending: Pending;
   reply: string;
   options: string[];
   action?: Action;
+  /** Corrections à retenir pour ce motif (apprentissage) : sens, espace, catégorie. */
+  learn?: Learning;
+}
+
+export interface Learning {
+  /** Motif normalisé. */
+  key: string;
+  sense?: Sense;
+  space?: LearnedSpace;
+  /** Catégorie choisie, et celle que l'assistant avait proposée avant (correction). */
+  categoryId?: string;
+  suggestedFirst?: string;
 }
 
 // Réponse du moteur local quand il ne comprend pas : c'est le signal du repli vers l'assistant en ligne.
@@ -93,6 +118,9 @@ function shiftDate(date: string, days: number): string {
 }
 
 function chooseCategory(draft: Draft, ctx: EngineContext): { categoryId?: string; categoryName: string } {
+  if (draft.categoryId) {
+    return { categoryId: draft.categoryId, categoryName: ctx.categories.find((category) => category.id === draft.categoryId)?.name ?? 'Autre' };
+  }
   const suggestion = suggestCategories(draft.motif, draft.amount ?? 0, draft.type, {
     categories: categoriesOfSpace(ctx.categories, draft.space),
     transactions: ctx.transactions,
@@ -141,7 +169,11 @@ function entryOf(draft: Draft, amount: number, ctx: EngineContext): Entry {
 }
 
 function saveOutcome(draft: Draft, amount: number, ctx: EngineContext, reply: string): Outcome {
-  return { pending: IDLE, reply, options: [], action: { type: 'save', entry: entryOf(draft, amount, ctx) } };
+  const entry = entryOf(draft, amount, ctx);
+  // Astuce seulement si la dépense sort nettement de l'habitude de sa catégorie.
+  const tip = entry.type === 'depense' && entry.space === 'personnel' ? tipAfterExpense(entry.categoryId, entry.amount, ctx.transactions) : undefined;
+  return { pending: IDLE, reply: tip ? `${reply}
+${tip}` : reply, options: [], action: { type: 'save', entry } };
 }
 
 // Montant connu : confirmation si petit, doublon, puis validation (ou enregistrement direct).
@@ -185,6 +217,7 @@ function answer(period: Period, ctx: EngineContext): string {
   const active = activeTransactions(ctx.transactions);
   let items: Transaction[];
   let label: string;
+  let withTip = false;
   if (period === 'day') {
     items = active.filter((t) => t.date === ctx.today);
     label = 'Aujourd’hui';
@@ -195,10 +228,19 @@ function answer(period: Period, ctx: EngineContext): string {
   } else {
     items = inMonth(active, ctx.today.slice(0, 7));
     label = 'Ce mois';
+    withTip = true;
   }
   const spent = sumByType(items, 'depense');
   const received = sumByType(items, 'entree');
-  return `📊 ${label} : dépenses ${formatGNF(spent)}, entrées ${formatGNF(received)}, solde ${formatGNF(received - spent)}.`;
+  const base = `📊 ${label} : dépenses ${formatGNF(spent)}, entrées ${formatGNF(received)}, solde ${formatGNF(received - spent)}.`;
+  const tip = withTip ? tipAfterMonth(spent, received) : undefined;
+  return tip ? `${base}
+${tip}` : base;
+}
+
+// Surnom : une question simple quand il manque, sinon confirmation immédiate.
+function cleanNickname(raw: string): string {
+  return raw.trim().replace(/[.!?,;:]+$/, '').trim().slice(0, 24);
 }
 
 function lastExpense(transactions: Transaction[]): Transaction | undefined {
@@ -207,15 +249,70 @@ function lastExpense(transactions: Transaction[]): Transaction | undefined {
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
 }
 
+// Sens d'une correction : « c'est une entrée », « non, c'est une dépense ».
+function senseCorrection(tokens: string[]): Sense | undefined {
+  if (tokens.some((token) => ['entree', 'recu', 'revenu', 'salaire'].includes(token))) return 'entree';
+  if (tokens.some((token) => ['depense', 'paye', 'achete'].includes(token))) return 'depense';
+  return undefined;
+}
+
+// Espace d'une correction : « non, c'est pour l'épargne ». Les mots sont ceux de l'espace, sans accents.
+const SPACE_CORRECTIONS = new Map<string, OperationSpace>([
+  ['investissement', 'investissement'], ['investir', 'investissement'], ['placement', 'investissement'],
+  ['epargne', 'epargne'], ['epargner', 'epargne'],
+  ['dette', 'dette'], ['dettes', 'dette'], ['emprunt', 'dette'],
+  ['perso', 'personnel'], ['personnel', 'personnel'], ['personnelle', 'personnel'],
+]);
+
+function spaceCorrection(tokens: string[]): OperationSpace | undefined {
+  for (const token of tokens) {
+    const space = SPACE_CORRECTIONS.get(token);
+    if (space) return space;
+  }
+  return undefined;
+}
+
+// Catégorie d'une correction : « non, c'est transport ». La catégorie dont tous les mots figurent dans la phrase l'emporte, la plus précise d'abord.
+function categoryCorrection(tokens: string[], categories: Category[]): Category | undefined {
+  let best: Category | undefined;
+  let bestWords = 0;
+  for (const category of categories) {
+    const words = normalizeMotif(category.name).split(' ').filter(Boolean);
+    if (words.length === 0 || !words.every((word) => tokens.includes(word))) continue;
+    if (words.length > bestWords) {
+      best = category;
+      bestWords = words.length;
+    }
+  }
+  return best;
+}
+
+// Sens par défaut d'un espace corrigé : un versement en épargne est une entrée ; un achat, un remboursement ou un retrait sont des sorties.
+function defaultSenseOf(space: OperationSpace): Sense {
+  return space === 'epargne' ? 'entree' : 'depense';
+}
+
+// Espace et sens d'une phrase, après ce que l'utilisateur a appris. Un espace ou un sens dit dans la phrase l'emporte.
+function learnedFor(intent: Extract<Intent, { kind: 'add' }>, ctx: EngineContext): { space: OperationSpace; type: Sense } {
+  if (intent.space !== 'personnel') return { space: intent.space, type: intent.type };
+  const key = motifKey(intent.motif);
+  const learnedSpace = key ? ctx.learnedSpaces?.[key] : undefined;
+  if (learnedSpace) return { space: learnedSpace.space, type: intent.explicit ? intent.type : learnedSpace.sense };
+  const learnedSense = !intent.explicit && key ? ctx.learnedSenses?.[key] : undefined;
+  return { space: 'personnel', type: learnedSense ?? intent.type };
+}
+
 function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
   switch (intent.kind) {
     case 'add': {
+      // Un espace ou un sens déjà corrigés pour ce motif s'appliquent, sauf si la phrase dit elle-même l'espace ou le sens.
+      const learned = learnedFor(intent, ctx);
       const draft: Draft = {
-        type: intent.type,
+        type: learned.type,
         amount: intent.amount,
         motif: intent.motif,
         date: shiftDate(ctx.today, intent.dayOffset),
-        space: intent.space,
+        space: learned.space,
       };
       return finishDraft(draft, ctx);
     }
@@ -238,12 +335,39 @@ function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
         options: ['Confirmer', 'Annuler'],
       };
     }
+    case 'stop':
+      return { pending: IDLE, reply: `D'accord, ${ctx.term}, je me tais 🤐 Dis-moi quand tu veux reprendre 💛`, options: [], action: { type: 'stop' } };
+    case 'nickname':
+      if (intent.name) {
+        return {
+          pending: IDLE,
+          reply: `D'accord, désormais je t'appellerai ${intent.name} 💛`,
+          options: [],
+          action: { type: 'set-nickname', name: intent.name },
+        };
+      }
+      return { pending: { kind: 'nickname' }, reply: `Comment veux-tu que je t'appelle ? 🥰`, options: [] };
     case 'unknown':
       return { pending: IDLE, reply: NOT_UNDERSTOOD, options: EXAMPLES };
   }
 }
 
+// Montant en devise étrangère : converti en GNF avant toute réponse. Une simple question de conversion ne
+// fait qu'afficher le calcul ; une opération est traitée avec son équivalent, et la conversion est rappelée.
 export function respond(text: string, pending: Pending, ctx: EngineContext): Outcome {
+  const found = convertForeign(text);
+  if (!found) return respondCore(text, pending, ctx);
+  const conversion: Conversion = found.conversion;
+  if (isConversionOnly(text)) {
+    return { pending, reply: conversionNote(conversion), options: [] };
+  }
+  const outcome = respondCore(found.text, pending, ctx);
+  if (outcome.reply === NOT_UNDERSTOOD) return outcome;
+  return { ...outcome, reply: `${conversionNote(conversion)}
+${outcome.reply}` };
+}
+
+function respondCore(text: string, pending: Pending, ctx: EngineContext): Outcome {
   const tokens = tokenize(text);
   const choice = decide(tokens);
   const term = ctx.term;
@@ -278,13 +402,51 @@ export function respond(text: string, pending: Pending, ctx: EngineContext): Out
 
     case 'validate': {
       if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, `Enregistré ✅ Merci, ${term} 💛`);
-      if (choice === 'no') return { pending: IDLE, reply: clarify, options: [] };
+      if (choice === 'no') {
+        // Correction : « non, c'est une entrée », « non, 50 000 », « non, c'est pour l'épargne », « non, c'est transport ».
+        // La proposition est refaite, et ce qui change est retenu pour ce motif.
+        const sense = senseCorrection(tokens);
+        const found = findAmount(tokens);
+        const space = spaceCorrection(tokens);
+        const targetSpace = space ?? pending.draft.space;
+        const category = categoryCorrection(tokens, categoriesOfSpace(ctx.categories, targetSpace));
+        if (sense === undefined && found === undefined && space === undefined && category === undefined) {
+          return { pending: IDLE, reply: clarify, options: [] };
+        }
+        const previous = chooseCategory(pending.draft, ctx).categoryId;
+        const draft: Draft = {
+          ...pending.draft,
+          type: sense ?? (space !== undefined ? defaultSenseOf(space) : pending.draft.type),
+          amount: found?.value ?? pending.draft.amount,
+          space: targetSpace,
+          // Un changement d'espace retire la catégorie de l'ancien espace.
+          categoryId: category?.id ?? (space === undefined ? pending.draft.categoryId : undefined),
+        };
+        const outcome = finishDraft(draft, ctx);
+        const key = motifKey(draft.motif);
+        if (!key) return outcome;
+        const learn: Learning = { key };
+        if (sense !== undefined && targetSpace === 'personnel') learn.sense = sense;
+        if (space !== undefined) learn.space = { space, sense: draft.type };
+        if (category && targetSpace === 'personnel') {
+          learn.categoryId = category.id;
+          learn.suggestedFirst = previous;
+        }
+        return Object.keys(learn).length > 1 ? { ...outcome, learn } : outcome;
+      }
       return { pending, reply: `Tu confirmes, ${term} ? 💛`, options: ['Confirmer', 'Annuler'] };
     }
 
     case 'duplicate': {
       if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, 'Enregistré ✅');
       return { pending: IDLE, reply: clarify, options: [] };
+    }
+
+    case 'nickname': {
+      if (choice === 'no') return { pending: IDLE, reply: `D'accord, ${term} 💛`, options: [] };
+      const name = cleanNickname(text);
+      if (!name) return { pending, reply: `Je n'ai pas compris, comment veux-tu que je t'appelle ? 🥰`, options: [] };
+      return { pending: IDLE, reply: `D'accord, désormais je t'appellerai ${name} 💛`, options: [], action: { type: 'set-nickname', name } };
     }
 
     case 'delete': {

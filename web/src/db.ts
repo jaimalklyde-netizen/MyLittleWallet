@@ -8,6 +8,13 @@ export type OperationSpace = 'personnel' | 'investissement' | 'epargne' | 'dette
 /** Espace d'une opération : un des espaces personnels, ou Mashia (données propres, voir mashia*). */
 export type Space = OperationSpace | 'mashia';
 export type TxType = 'depense' | 'entree' | 'transfert';
+/** Espace et sens retenus pour un motif après une correction de l'assistant. */
+export interface LearnedSpace {
+  space: OperationSpace;
+  sense: 'depense' | 'entree';
+}
+/** Unité d'une quantité : pièces (entier) ou grammes (entier). Sert à comparer les prix au même achat. */
+export type QuantityUnit = 'unite' | 'g';
 export type SyncStatus = 'local' | 'pending' | 'synced' | 'error';
 
 export interface Profile {
@@ -26,6 +33,13 @@ export interface Profile {
   typicalAmounts: Record<string, number>;
   /** Assistant : lire les réponses à voix haute (défaut : non). */
   assistantSpeak?: boolean;
+  /** Assistant : surnom donné par l'utilisateur (« appelle-moi … »). Absent : formules tournantes. */
+  assistantNickname?: string;
+  /** Assistant : mots appris des corrections de l'utilisateur, par motif normalisé : sens, et espace avec son sens. */
+  assistantLearned?: { senses: Record<string, 'depense' | 'entree'>; spaces?: Record<string, LearnedSpace> };
+  /** Prénom proposé par l'IA à partir de la partie de l'adresse avant « @ », et l'adresse concernée. Local seulement. */
+  suggestedName?: string;
+  suggestedFor?: string;
   /** Assistant : enregistrer sans validation (défaut : non, une validation est demandée). */
   assistantAutoSave?: boolean;
   /** Compte : adresse de connexion et session (jeton de 256 bits, gardé ici, jamais affiché). */
@@ -86,6 +100,9 @@ export interface Transaction {
   lat?: number;
   lon?: number;
   geoAccuracy?: number;
+  /** Quantité achetée (entier, pièces ou grammes) et son unité. Absentes : pas de comparaison de prix. */
+  quantity?: number;
+  unit?: QuantityUnit;
 }
 
 /** Produit Mashia : prix habituel et coût de revient unitaire (saisi, en GNF entiers). */

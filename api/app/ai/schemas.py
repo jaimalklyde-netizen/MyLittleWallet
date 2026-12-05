@@ -115,3 +115,19 @@ def validate_narration(obj: Any, allowed: frozenset[int]) -> dict[str, Any]:
         if not numbers_in(text) <= allowed:
             raise ValueError("chiffre")
     return {"summary": summary, "highlights": highlights}
+
+
+_NAME_EXTRA = " -'’"
+
+
+def validate_name(obj: Any) -> str:
+    """Prénom proposé à partir d'une adresse email : lettres seulement, ou chaîne vide si rien ne ressemble à un prénom."""
+    if not isinstance(obj, dict) or "name" not in obj:
+        raise ValueError("name")
+    raw = obj["name"]
+    if raw == "":
+        return ""
+    name = _clean_text(raw, 24)
+    if name is None or len(name) < 2 or not all(ch.isalpha() or ch in _NAME_EXTRA for ch in name):
+        raise ValueError("name")
+    return name

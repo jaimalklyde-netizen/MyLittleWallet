@@ -15,6 +15,8 @@ export type IconName =
   | 'ai'
   | 'copy'
   | 'speaker'
+  | 'play'
+  | 'pause'
   | 'history'
   | 'chat'
   | 'back';
@@ -23,6 +25,8 @@ const PATHS: Record<IconName, string[]> = {
   ai: ['M10 4l1.5 4.5L16 10l-4.5 1.5L10 16l-1.5-4.5L4 10l4.5-1.5z', 'M17.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z'],
   copy: ['M9 9h10v10H9z', 'M5 15V5h10'],
   speaker: ['M4 9.5h3.5L12 6v12l-4.5-3.5H4z', 'M15.5 9a4 4 0 0 1 0 6', 'M18.5 6.5a7.5 7.5 0 0 1 0 11'],
+  play: ['M7 5.5v13l11-6.5z'],
+  pause: ['M8.5 5.5v13', 'M15.5 5.5v13'],
   history: ['M3 12a9 9 0 1 0 2.6-6.4', 'M3 4v4.5h4.5', 'M12 7.5V12l3 2'],
   chat: ['M4 5h16v11H9l-5 4z'],
   refresh: ['M19.5 12a7.5 7.5 0 1 1-2.2-5.3', 'M19.5 4.5v4h-4'],

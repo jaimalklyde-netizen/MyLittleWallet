@@ -1,23 +1,27 @@
 import { useEffect, useId, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-// Feuille du bas : un <dialog> modal natif. Le navigateur gère le focus (entrée dans la feuille, retour au
+// Feuille modale : un <dialog> natif. Le navigateur gère le focus (entrée dans la feuille, retour au
 // déclencheur à la fermeture), rend la page inerte et ferme sur Échap ou le geste retour. Un appui hors de la
 // feuille la ferme aussi ; il est mesuré par position, car le fond n'est pas une cible d'événement fiable partout.
-// Glisser la poignée (ou le titre) vers le bas ferme la feuille ; relâcher trop tôt la ramène en place.
+// Deux placements : « bottom » (feuille du bas, glissable vers le bas) et « center » (fenêtre centrée, sans glisser).
+// À la fermeture, la feuille descend (ou se réduit) avant de disparaître ; son contenu reste affiché pendant ce temps.
 
 const DISMISS_DISTANCE = 96;
 const DISMISS_SPEED = 0.6; // px par ms
 const SETTLE = 'transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1)';
+const CLOSE_MS = 220;
 
 export function Sheet({
   open,
   title,
   onClose,
+  placement = 'bottom',
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
+  placement?: 'bottom' | 'center';
   children: ReactNode;
 }) {
   const element = useRef<HTMLDialogElement>(null);
@@ -26,8 +30,13 @@ export function Sheet({
   // Fermeture déjà signalée au parent (par l'état ou par un appui extérieur) : l'événement close qui suit est ignoré.
   const closeReported = useRef(false);
   const pressedOutside = useRef(false);
+  const closeTimer = useRef<number | undefined>(undefined);
+  // Dernier contenu affiché : il reste à l'écran pendant l'animation de fermeture, même si le parent l'a retiré.
+  const lastBody = useRef<ReactNode>(null);
+  if (open) lastBody.current = children;
   // Geste de glissement en cours : point de départ, dernier point et vitesse.
   const drag = useRef<{ id: number; startY: number; lastY: number; lastT: number; speed: number; offset: number } | null>(null);
+  const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   useEffect(() => {
     const dialog = element.current;
@@ -36,10 +45,25 @@ export function Sheet({
       dialog.showModal();
       // Le navigateur donne le focus à la première puce (contour bleu, choix déjà actif) : on le pose sur le titre.
       titleRef.current?.focus({ preventScroll: true });
+    } else if (open && dialog.open) {
+      // Réouverture pendant la fermeture : on annule la fermeture en cours.
+      window.clearTimeout(closeTimer.current);
+      dialog.classList.remove('is-closing');
     } else if (!open && dialog.open) {
-      closeReported.current = true;
-      dialog.close();
+      const finish = () => {
+        closeReported.current = true;
+        dialog.close();
+        dialog.classList.remove('is-closing');
+      };
+      if (reducedMotion()) {
+        finish();
+      } else {
+        dialog.classList.add('is-closing');
+        closeTimer.current = window.setTimeout(finish, CLOSE_MS);
+      }
     }
+    return () => window.clearTimeout(closeTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Clavier virtuel : la hauteur utile est celle de la zone visible, pour que la feuille reste au-dessus du clavier.
@@ -78,6 +102,7 @@ export function Sheet({
   }
 
   function grabStart(event: ReactPointerEvent<HTMLDivElement>) {
+    if (placement === 'center') return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, lastT: event.timeStamp, speed: 0, offset: 0 };
   }
@@ -108,7 +133,7 @@ export function Sheet({
       return;
     }
     // Fermeture : la feuille descend jusqu'en bas, puis le parent est prévenu.
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = reducedMotion();
     setOffset(dialog, dialog.offsetHeight + 24, !reduced);
     const finish = () => {
       closeReported.current = true;
@@ -124,7 +149,7 @@ export function Sheet({
   return (
     <dialog
       ref={element}
-      className="sheet"
+      className={placement === 'center' ? 'sheet sheet-center' : 'sheet'}
       aria-labelledby={titleId}
       onClose={handleClose}
       onPointerDown={(event) => {
@@ -134,7 +159,7 @@ export function Sheet({
         const outside = pressedOutside.current && isOutside(event);
         pressedOutside.current = false;
         const dialog = element.current;
-        if (outside && dialog?.open) {
+        if (outside && dialog?.open && !dialog.classList.contains('is-closing')) {
           // Signalée tout de suite, sans attendre l'événement close (différé) : le parent ne reste pas ouvert.
           closeReported.current = true;
           dialog.close();
@@ -142,7 +167,7 @@ export function Sheet({
         }
       }}
     >
-      {open && (
+      {(open || lastBody.current !== null) && (
         <>
           <div
             className="sheet-grab"
@@ -157,7 +182,7 @@ export function Sheet({
             </h2>
           </div>
           {/* Seul ce bloc défile : l'en-tête et un éventuel pied de formulaire restent en place. */}
-          <div className="sheet-content">{children}</div>
+          <div className="sheet-content">{open ? children : lastBody.current}</div>
         </>
       )}
     </dialog>
