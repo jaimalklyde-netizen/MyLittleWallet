@@ -38,6 +38,8 @@ export function Analyse() {
   const categories = useLiveQuery(() => db.categories.toArray(), [], []);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
   const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
+  const charges = useLiveQuery(() => db.mashiaCharges.toArray(), [], []);
+  const purchases = useLiveQuery(() => db.mashiaPurchases.toArray(), [], []);
 
   const ranked = topMotifs(expensesInRange(all, range, today), 10);
   const monthly = inMonth(activeTransactions(all), month);
@@ -52,8 +54,8 @@ export function Analyse() {
   });
 
   const weekday = spendingByWeekday(all, month);
-  // Plan du mois : objectif de baisse par poste, 10 % à 50 % selon le poids du poste le mois précédent.
-  const plan = monthlyPlan(all, categories, month);
+  // Plan du mois : objectif de baisse par poste (toutes les sorties d'argent, espaces et Mashia compris).
+  const plan = monthlyPlan({ transactions: all, categories, charges, purchases }, month);
   const planRatio = plan && plan.targetTotal > 0 ? plan.spentTotal / plan.targetTotal : 0;
 
   // Solde cumulé : mois courant jusqu'à aujourd'hui, mois précédent en entier.
@@ -92,9 +94,11 @@ export function Analyse() {
             defaultOpen
             caption="Objectifs par poste"
             head={['Poste', 'Objectif', 'Dépensé', 'Baisse visée']}
-            rows={plan.lines.map((line) => [line.name, formatGNF(line.target), formatGNF(line.spent), `${Math.round(line.rate * 100)} %`])}
+            rows={plan.lines.map((line) => [line.name, formatGNF(line.target), formatGNF(line.spent), line.fixed ? 'fixe' : `${Math.round(line.rate * 100)} %`])}
           />
-          <p className="muted small">Baisse visée entre 10 % et 50 % par poste, selon son poids le mois précédent. Le plan propose, il n’impose rien.</p>
+          <p className="muted small">
+            Baisse visée entre 10 % et 50 % par poste, selon son poids le mois précédent. Les remboursements de dette et les charges Mashia récurrentes restent au niveau du mois précédent (fixe). L’épargne n’est pas comptée. Le plan propose, il n’impose rien.
+          </p>
         </section>
       )}
 

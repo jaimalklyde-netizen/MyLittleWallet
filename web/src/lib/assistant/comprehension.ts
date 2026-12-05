@@ -29,7 +29,7 @@ const NO_AMOUNT = /^Je n'ai pas trouvé de montant/;
 const CANCELLED = /rien n'est enregistré/;
 // Proposition de l'assistant : une correction de l'utilisateur vient juste après.
 const PROPOSAL = /^C'est bien ça/;
-const CORRECTION = /\b(non|plutôt|corrige|corriger|modifie|modifier|c'est une|c'est un|c’est une|c’est un)\b/i;
+const CORRECTION = /\b(non|plutôt|corrige|corriger|modifie|modifier|c'est une|c'est un|c’est une|c’est un|c'est pour|c’est pour|c'est dans|c’est dans|catégorie|categorie)\b/i;
 
 function classify(reply: string): MissKind | undefined {
   if (NOT_UNDERSTOOD.test(reply)) return 'not-understood';

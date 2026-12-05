@@ -56,3 +56,49 @@ describe('apprentissage des corrections', () => {
     expect(parseUtterance('25 000 cadeau')).toMatchObject({ kind: 'add', explicit: false });
   });
 });
+
+describe('apprentissage de l’espace et de la catégorie', () => {
+  const transport = CATEGORIES.find((c) => c.name === 'Transport')?.id;
+
+  it('retient la catégorie quand l’utilisateur corrige « non, c’est transport »', () => {
+    const first = respond('ajoute 25 000 taxi', IDLE, context());
+    const corrected = respond('non, c’est transport', first.pending, context());
+    expect(corrected.learn?.categoryId).toBe(transport);
+    expect(corrected.learn?.key).toBe('taxi');
+    expect(corrected.pending.kind === 'validate' && corrected.pending.draft.categoryId).toBe(transport);
+    const saved = respond('confirmer', corrected.pending, context());
+    expect(saved.action?.type === 'save' && saved.action.entry.categoryId).toBe(transport);
+  });
+
+  it('retient l’espace et le sens quand l’utilisateur corrige « non, c’est pour l’épargne »', () => {
+    const first = respond('ajoute 25 000 cadeau', IDLE, context());
+    const corrected = respond("non, c'est pour l'épargne", first.pending, context());
+    expect(corrected.learn).toEqual({ key: 'cadeau', space: { space: 'epargne', sense: 'entree' } });
+    expect(corrected.pending.kind === 'validate' && corrected.pending.draft.space).toBe('epargne');
+  });
+
+  it('applique l’espace appris à la phrase suivante, sans écraser un sens dit dans la phrase', () => {
+    const learnedSpaces = { cadeau: { space: 'epargne' as const, sense: 'entree' as const } };
+    const plain = respond('25 000 cadeau', IDLE, context({ learnedSpaces }));
+    expect(plain.pending.kind === 'validate' && plain.pending.draft.space).toBe('epargne');
+    expect(plain.pending.kind === 'validate' && plain.pending.draft.type).toBe('entree');
+    const explicit = respond('dépense 25 000 cadeau', IDLE, context({ learnedSpaces }));
+    expect(explicit.pending.kind === 'validate' && explicit.pending.draft.type).toBe('depense');
+  });
+
+  it('ne retient rien quand la correction ne change ni espace ni catégorie', () => {
+    const first = respond('ajoute 25 000 riz', IDLE, context());
+    const corrected = respond('non, 50 000', first.pending, context());
+    expect(corrected.learn).toBeUndefined();
+  });
+
+  it('compte la correction d’espace dans le score de compréhension', () => {
+    const turns: ChatTurn[] = [
+      { role: 'user', text: 'ajoute 25 000 cadeau', createdAt: '2026-12-02T10:00:00.000Z' },
+      { role: 'assistant', text: "C'est bien ça ? 🤔 25 000 GNF, cadeau.", createdAt: '2026-12-02T10:00:01.000Z' },
+      { role: 'user', text: "non, c'est pour l'épargne", createdAt: '2026-12-02T10:00:02.000Z' },
+      { role: 'assistant', text: "C'est bien ça ? 🤔 Épargne : 25 000 GNF, cadeau.", createdAt: '2026-12-02T10:00:03.000Z' },
+    ];
+    expect(comprehensionReport(turns).misses.map((miss) => miss.kind)).toEqual(['corrected']);
+  });
+});

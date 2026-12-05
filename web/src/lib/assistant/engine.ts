@@ -1,6 +1,6 @@
-import type { Category, LexiconEntry, OperationSpace, Transaction } from '../../db';
+import type { Category, LearnedSpace, LexiconEntry, OperationSpace, Transaction } from '../../db';
 import { formatDayLabel, formatGNF, localDate } from '../../format';
-import { motifKey } from '../normalize';
+import { motifKey, normalizeMotif } from '../normalize';
 import { activeTransactions, inMonth, sumByType } from '../stats';
 import { suggestCategories } from '../suggest';
 import { categoriesOfSpace, spaceInfo } from '../spaces';
@@ -19,6 +19,8 @@ export interface Draft {
   motif: string;
   date: string;
   space: OperationSpace;
+  /** Catégorie choisie par l'utilisateur dans la conversation (prime sur la suggestion). */
+  categoryId?: string;
 }
 
 export type Pending =
@@ -43,6 +45,8 @@ export interface EngineContext {
   term: string;
   /** Sens appris des corrections, par motif normalisé. */
   learnedSenses?: Record<string, Sense>;
+  /** Espace appris des corrections, par motif normalisé. */
+  learnedSpaces?: Record<string, LearnedSpace>;
 }
 
 export interface Entry {
@@ -71,8 +75,18 @@ export interface Outcome {
   reply: string;
   options: string[];
   action?: Action;
-  /** Correction de sens à retenir pour ce motif (apprentissage). */
-  learn?: { key: string; sense: Sense };
+  /** Corrections à retenir pour ce motif (apprentissage) : sens, espace, catégorie. */
+  learn?: Learning;
+}
+
+export interface Learning {
+  /** Motif normalisé. */
+  key: string;
+  sense?: Sense;
+  space?: LearnedSpace;
+  /** Catégorie choisie, et celle que l'assistant avait proposée avant (correction). */
+  categoryId?: string;
+  suggestedFirst?: string;
 }
 
 // Réponse du moteur local quand il ne comprend pas : c'est le signal du repli vers l'assistant en ligne.
@@ -104,6 +118,9 @@ function shiftDate(date: string, days: number): string {
 }
 
 function chooseCategory(draft: Draft, ctx: EngineContext): { categoryId?: string; categoryName: string } {
+  if (draft.categoryId) {
+    return { categoryId: draft.categoryId, categoryName: ctx.categories.find((category) => category.id === draft.categoryId)?.name ?? 'Autre' };
+  }
   const suggestion = suggestCategories(draft.motif, draft.amount ?? 0, draft.type, {
     categories: categoriesOfSpace(ctx.categories, draft.space),
     transactions: ctx.transactions,
@@ -239,17 +256,63 @@ function senseCorrection(tokens: string[]): Sense | undefined {
   return undefined;
 }
 
+// Espace d'une correction : « non, c'est pour l'épargne ». Les mots sont ceux de l'espace, sans accents.
+const SPACE_CORRECTIONS = new Map<string, OperationSpace>([
+  ['investissement', 'investissement'], ['investir', 'investissement'], ['placement', 'investissement'],
+  ['epargne', 'epargne'], ['epargner', 'epargne'],
+  ['dette', 'dette'], ['dettes', 'dette'], ['emprunt', 'dette'],
+  ['perso', 'personnel'], ['personnel', 'personnel'], ['personnelle', 'personnel'],
+]);
+
+function spaceCorrection(tokens: string[]): OperationSpace | undefined {
+  for (const token of tokens) {
+    const space = SPACE_CORRECTIONS.get(token);
+    if (space) return space;
+  }
+  return undefined;
+}
+
+// Catégorie d'une correction : « non, c'est transport ». La catégorie dont tous les mots figurent dans la phrase l'emporte, la plus précise d'abord.
+function categoryCorrection(tokens: string[], categories: Category[]): Category | undefined {
+  let best: Category | undefined;
+  let bestWords = 0;
+  for (const category of categories) {
+    const words = normalizeMotif(category.name).split(' ').filter(Boolean);
+    if (words.length === 0 || !words.every((word) => tokens.includes(word))) continue;
+    if (words.length > bestWords) {
+      best = category;
+      bestWords = words.length;
+    }
+  }
+  return best;
+}
+
+// Sens par défaut d'un espace corrigé : un versement en épargne est une entrée ; un achat, un remboursement ou un retrait sont des sorties.
+function defaultSenseOf(space: OperationSpace): Sense {
+  return space === 'epargne' ? 'entree' : 'depense';
+}
+
+// Espace et sens d'une phrase, après ce que l'utilisateur a appris. Un espace ou un sens dit dans la phrase l'emporte.
+function learnedFor(intent: Extract<Intent, { kind: 'add' }>, ctx: EngineContext): { space: OperationSpace; type: Sense } {
+  if (intent.space !== 'personnel') return { space: intent.space, type: intent.type };
+  const key = motifKey(intent.motif);
+  const learnedSpace = key ? ctx.learnedSpaces?.[key] : undefined;
+  if (learnedSpace) return { space: learnedSpace.space, type: intent.explicit ? intent.type : learnedSpace.sense };
+  const learnedSense = !intent.explicit && key ? ctx.learnedSenses?.[key] : undefined;
+  return { space: 'personnel', type: learnedSense ?? intent.type };
+}
+
 function fromIntent(intent: Intent, ctx: EngineContext): Outcome {
   switch (intent.kind) {
     case 'add': {
-      // Un sens déjà corrigé pour ce motif s'applique, sauf si la phrase dit elle-même le sens.
-      const learned = !intent.explicit && intent.space === 'personnel' ? ctx.learnedSenses?.[motifKey(intent.motif)] : undefined;
+      // Un espace ou un sens déjà corrigés pour ce motif s'appliquent, sauf si la phrase dit elle-même l'espace ou le sens.
+      const learned = learnedFor(intent, ctx);
       const draft: Draft = {
-        type: learned ?? intent.type,
+        type: learned.type,
         amount: intent.amount,
         motif: intent.motif,
         date: shiftDate(ctx.today, intent.dayOffset),
-        space: intent.space,
+        space: learned.space,
       };
       return finishDraft(draft, ctx);
     }
@@ -340,18 +403,36 @@ function respondCore(text: string, pending: Pending, ctx: EngineContext): Outcom
     case 'validate': {
       if (choice === 'yes') return saveOutcome(pending.draft, pending.draft.amount ?? 0, ctx, `Enregistré ✅ Merci, ${term} 💛`);
       if (choice === 'no') {
-        // Correction : « non, c'est une entrée » ou « non, 50 000 ». La proposition est refaite, et le sens est retenu.
+        // Correction : « non, c'est une entrée », « non, 50 000 », « non, c'est pour l'épargne », « non, c'est transport ».
+        // La proposition est refaite, et ce qui change est retenu pour ce motif.
         const sense = senseCorrection(tokens);
         const found = findAmount(tokens);
-        if (sense === undefined && found === undefined) return { pending: IDLE, reply: clarify, options: [] };
+        const space = spaceCorrection(tokens);
+        const targetSpace = space ?? pending.draft.space;
+        const category = categoryCorrection(tokens, categoriesOfSpace(ctx.categories, targetSpace));
+        if (sense === undefined && found === undefined && space === undefined && category === undefined) {
+          return { pending: IDLE, reply: clarify, options: [] };
+        }
+        const previous = chooseCategory(pending.draft, ctx).categoryId;
         const draft: Draft = {
           ...pending.draft,
-          type: sense ?? pending.draft.type,
+          type: sense ?? (space !== undefined ? defaultSenseOf(space) : pending.draft.type),
           amount: found?.value ?? pending.draft.amount,
+          space: targetSpace,
+          // Un changement d'espace retire la catégorie de l'ancien espace.
+          categoryId: category?.id ?? (space === undefined ? pending.draft.categoryId : undefined),
         };
         const outcome = finishDraft(draft, ctx);
-        const learnable = sense !== undefined && draft.space === 'personnel' && draft.motif !== '';
-        return learnable ? { ...outcome, learn: { key: motifKey(draft.motif), sense } } : outcome;
+        const key = motifKey(draft.motif);
+        if (!key) return outcome;
+        const learn: Learning = { key };
+        if (sense !== undefined && targetSpace === 'personnel') learn.sense = sense;
+        if (space !== undefined) learn.space = { space, sense: draft.type };
+        if (category && targetSpace === 'personnel') {
+          learn.categoryId = category.id;
+          learn.suggestedFirst = previous;
+        }
+        return Object.keys(learn).length > 1 ? { ...outcome, learn } : outcome;
       }
       return { pending, reply: `Tu confirmes, ${term} ? 💛`, options: ['Confirmer', 'Annuler'] };
     }

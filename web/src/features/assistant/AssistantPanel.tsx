@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { db, type AssistantMessage } from '../../db';
 import { localDate } from '../../format';
-import { EXAMPLES, NOT_UNDERSTOOD, respond, type Action, type EngineContext, type Pending } from '../../lib/assistant/engine';
+import { EXAMPLES, NOT_UNDERSTOOD, respond, type Action, type EngineContext, type Learning, type Pending } from '../../lib/assistant/engine';
 import {
   isSpeechInputSupported,
   isSpeechOutputSupported,
@@ -177,7 +177,12 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const term = profile?.assistantNickname || termAt(stored.length);
   // Score de compréhension (local) : tous les échanges, toutes conversations confondues.
   const comprehension = useMemo(() => comprehensionReport(everything), [everything]);
-  const learnedCount = Object.keys(profile?.assistantLearned?.senses ?? {}).length;
+  // Mots appris : sens ou espace corrigés, et motifs dont la catégorie a été corrigée.
+  const learnedCount = new Set([
+    ...Object.keys(profile?.assistantLearned?.senses ?? {}),
+    ...Object.keys(profile?.assistantLearned?.spaces ?? {}),
+    ...lexicon.filter((entry) => entry.corrections > 0).map((entry) => entry.key),
+  ]).size;
 
   const speechAvailable = isSpeechInputSupported();
   const [pending, setPending] = useState<Pending>({ kind: 'idle' });
@@ -234,10 +239,16 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     void requestSync();
   }
 
-  // Correction retenue : le sens du motif est mémorisé, et s'applique aux prochaines phrases sans verbe de sens.
-  async function learnSense(learn: { key: string; sense: 'depense' | 'entree' }) {
-    const current = (await db.profile.get('me'))?.assistantLearned?.senses ?? {};
-    await db.profile.update('me', { assistantLearned: { senses: { ...current, [learn.key]: learn.sense } } });
+  // Corrections retenues : sens et espace du motif (profil, local) s'appliquent aux prochaines phrases ;
+  // la catégorie va dans le lexique personnel, qui sert déjà aux suggestions et se synchronise.
+  async function learnFrom(learn: Learning) {
+    const current = (await db.profile.get('me'))?.assistantLearned;
+    if (learn.sense || learn.space) {
+      const senses = learn.sense ? { ...(current?.senses ?? {}), [learn.key]: learn.sense } : current?.senses ?? {};
+      const spaces = learn.space ? { ...(current?.spaces ?? {}), [learn.key]: learn.space } : current?.spaces;
+      await db.profile.update('me', { assistantLearned: { senses, spaces } });
+    }
+    if (learn.categoryId) await learnFromChoice(learn.key, learn.categoryId, learn.suggestedFirst);
   }
 
   async function reply(text: string, next: string[]) {
@@ -301,9 +312,10 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       typicalAmounts: profile?.typicalAmounts ?? {},
       term,
       learnedSenses: profile?.assistantLearned?.senses ?? {},
+      learnedSpaces: profile?.assistantLearned?.spaces ?? {},
     };
     const outcome = respond(text, pending, context);
-    if (outcome.learn) void learnSense(outcome.learn);
+    if (outcome.learn) void learnFrom(outcome.learn);
     setInput('');
     setOptions([]);
     await append('user', text);
