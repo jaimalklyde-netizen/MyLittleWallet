@@ -37,6 +37,8 @@ export interface Profile {
   assistantNickname?: string;
   /** Assistant : mots appris des corrections de l'utilisateur, par motif normalisé : sens, et espace avec son sens. */
   assistantLearned?: { senses: Record<string, 'depense' | 'entree'>; spaces?: Record<string, LearnedSpace> };
+  /** Envoi complet fait pour cet appareil (voir lib/sync/fullUpload.ts). */
+  fullUploadDone?: boolean;
   /** Prénom proposé par l'IA à partir de la partie de l'adresse avant « @ », et l'adresse concernée. Local seulement. */
   suggestedName?: string;
   suggestedFor?: string;
