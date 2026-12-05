@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { db, type Budget, type OperationSpace, type Transaction } from '../db';
 import { currentMonth, formatDayLabel, formatGNF, localDate } from '../format';
@@ -8,7 +8,6 @@ import { alertMessage, effectiveBudgets, GLOBAL_BUDGET_ID, monthSpend } from '..
 import { spaceParam } from '../lib/spaces';
 import { displayName, localPartOf } from '../lib/profileName';
 import { nameOnline } from '../lib/ai';
-import { useEffect } from 'react';
 import { activeTransactions, inMonth, spendingByCategory, spendingByWeekday, sumByType, WEEKDAY_LABELS } from '../lib/stats';
 import { SpaceDetail } from '../features/spaces/SpaceDetail';
 import { SpacePager } from '../features/spaces/SpacePager';
