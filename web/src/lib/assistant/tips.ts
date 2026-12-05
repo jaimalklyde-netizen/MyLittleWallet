@@ -32,3 +32,36 @@ export function tipAfterMonth(spent: number, received: number): string | undefin
   const share = Math.round((spent / received) * 100);
   return `💡 Astuce : tu as dépensé ${share} % de tes entrées ce mois-ci. Mets de côté au moins 10 % dès la prochaine entrée ; les conseils chiffrés sont dans Analyse.`;
 }
+
+// Message chaleureux après une saisie : seulement une fois sur trois environ, jamais à chaque phrase.
+const FRIENDLY_CHANCE = 1 / 3;
+const COMFORT_LINES = [
+  '🫶 Ça arrive de dépenser pour soi ou pour les siens. Respire, le budget se reprend dès demain.',
+  '🫶 Pas de culpabilité : une dépense se note, et c’est déjà bien de la suivre.',
+  '🫶 Fais attention à toi, ma chérie : on regarde le mois ensemble quand tu veux.',
+];
+const ENCOURAGEMENT_LINES = ['👏 Chaque entrée compte, continue comme ça !', '👏 Bien joué, tu tiens ton suivi, bravo 💪'];
+const SALARY_LINES = ['🎉 Un salaire qui rentre : bravo, love 💛', '🎉 Ton salaire est noté, c’est une belle étape 💛'];
+
+/** Vrai pour un motif « salaire » (sans tenir compte de la casse ni des accents). */
+export function isSalary(motif: string): boolean {
+  return motif.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes('salaire');
+}
+
+/** Pastille affichée pour un salaire ; rien pour les autres motifs. */
+export function salaryBadge(motif: string): string | undefined {
+  return isSalary(motif) ? '💰 Salaire' : undefined;
+}
+
+/**
+ * Message occasionnel après une saisie. `roll` est un tirage entre 0 (inclus) et 1 (exclu) : le message n'apparaît
+ * que si le tirage tombe dans la part FRIENDLY_CHANCE. Le choix du texte reprend le même tirage (pas d'aléa caché).
+ */
+export function friendlyNote(entry: { type: 'depense' | 'entree'; motif: string; space: string }, roll: number): string | undefined {
+  if (roll >= FRIENDLY_CHANCE) return undefined;
+  const slot = roll / FRIENDLY_CHANCE; // entre 0 et 1, pour choisir la phrase
+  const pick = (lines: string[]) => lines[Math.min(lines.length - 1, Math.floor(slot * lines.length))];
+  if (entry.type === 'entree') return isSalary(entry.motif) ? pick(SALARY_LINES) : pick(ENCOURAGEMENT_LINES);
+  if (entry.type === 'depense' && entry.space === 'personnel') return pick(COMFORT_LINES);
+  return undefined;
+}

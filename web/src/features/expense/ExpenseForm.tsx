@@ -351,38 +351,37 @@ export function ExpenseForm({
         </select>
       </label>
 
-      <div className="field-row">
-        <label className="field">
-          <span>Paiement</span>
-          <select value={payment} onChange={(e) => setChosenPayment(e.target.value)}>
-            <option value="">Non précisé</option>
-            {(profile?.paymentModes ?? []).map((mode) => (
-              <option key={mode} value={mode}>
-                {mode}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="field">
-          <span>Date</span>
-          <div className="chips">
-            <button type="button" className="chip" aria-pressed={date === localDate()} onClick={() => setDate(localDate())}>
-              Aujourd'hui
-            </button>
-            <button type="button" className="chip" aria-pressed={date === yesterday()} onClick={() => setDate(yesterday())}>
-              Hier
-            </button>
-          </div>
-          <input
-            type="date"
-            className="date-input"
-            aria-label="Choisir une autre date"
-            value={date}
-            onChange={(e) => {
-              if (e.target.value) setDate(e.target.value);
-            }}
-          />
+      {/* Paiement et date en pleine largeur, l'un sous l'autre : le champ date natif est trop large pour une demi-colonne. */}
+      <label className="field">
+        <span>Paiement</span>
+        <select value={payment} onChange={(e) => setChosenPayment(e.target.value)}>
+          <option value="">Non précisé</option>
+          {(profile?.paymentModes ?? []).map((mode) => (
+            <option key={mode} value={mode}>
+              {mode}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="field">
+        <span>Date</span>
+        <div className="chips">
+          <button type="button" className="chip" aria-pressed={date === localDate()} onClick={() => setDate(localDate())}>
+            Aujourd'hui
+          </button>
+          <button type="button" className="chip" aria-pressed={date === yesterday()} onClick={() => setDate(yesterday())}>
+            Hier
+          </button>
         </div>
+        <input
+          type="date"
+          className="date-input"
+          aria-label="Choisir une autre date"
+          value={date}
+          onChange={(e) => {
+            if (e.target.value) setDate(e.target.value);
+          }}
+        />
       </div>
 
       <div className="field">

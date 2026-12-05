@@ -16,6 +16,8 @@ import {
 import { comprehensionReport } from '../../lib/assistant/comprehension';
 import { termAt } from '../../lib/assistant/terms';
 import { assistOnline } from '../../lib/ai';
+import { onlineContext, onlineHistory } from '../../lib/assistant/onlineContext';
+import { deleteConversation } from '../../lib/assistant/conversations';
 import { logout } from '../../lib/auth';
 import { apiUrlConfigured } from '../../lib/sync/api';
 import { enqueueRecord } from '../../lib/sync/records';
@@ -313,6 +315,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       lexicon,
       typicalAmounts: profile?.typicalAmounts ?? {},
       term,
+      random: Math.random,
       learnedSenses: profile?.assistantLearned?.senses ?? {},
       learnedSpaces: profile?.assistantLearned?.spaces ?? {},
     };
@@ -332,7 +335,12 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     }
 
     setBusy(true);
-    const ai = await assistOnline(text, context.today);
+    const ai = await assistOnline(
+      text,
+      context.today,
+      onlineHistory(stored),
+      onlineContext(transactions, categories, context.today),
+    );
     setBusy(false);
 
     let answer: string = NOT_UNDERSTOOD;
@@ -414,6 +422,19 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     setOptions([]);
   }
 
+  // Suppression après confirmation ; si c'est la conversation ouverte, on repart sur une conversation vide.
+  async function removeConversation(id: string) {
+    if (!window.confirm('Supprimer cette conversation ? Elle disparaît aussi des autres appareils.')) return;
+    await deleteConversation(id);
+    if (id === conversation) {
+      setConversation(newConversationId());
+      setPending({ kind: 'idle' });
+      setOptions([]);
+    }
+    void requestSync();
+    toast.show({ message: 'Conversation supprimée 🗑️' });
+  }
+
   async function signOut() {
     setLoggingOut(true);
     try {
@@ -450,7 +471,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
         <ul className="conversation-list" aria-label="Conversations précédentes">
           {conversations.length === 0 && <li className="muted small">Pas encore de conversation 💛</li>}
           {conversations.map((item) => (
-            <li key={item.id}>
+            <li key={item.id} className="conversation-row">
               <button
                 type="button"
                 className={`conversation-item${item.id === conversation ? ' is-current' : ''}`}
@@ -461,6 +482,15 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
                 <span className="muted small">
                   {shortDate(item.last)} · {item.count} message{item.count > 1 ? 's' : ''}
                 </span>
+              </button>
+              <button
+                type="button"
+                className="conversation-delete"
+                aria-label={`Supprimer la conversation « ${item.title} »`}
+                title="Supprimer la conversation"
+                onClick={() => void removeConversation(item.id)}
+              >
+                <Icon name="trash" size={18} />
               </button>
             </li>
           ))}

@@ -7,7 +7,7 @@ import { categoriesOfSpace, spaceInfo } from '../spaces';
 import { findAmount, tokenize } from './numbers';
 import { parseUtterance, type Intent, type Period, type Sense } from './parse';
 import { conversionNote, convertForeign, isConversionOnly, type Conversion } from './currency';
-import { tipAfterExpense, tipAfterMonth } from './tips';
+import { friendlyNote, salaryBadge, tipAfterExpense, tipAfterMonth } from './tips';
 
 // Moteur de dialogue de l'assistant : fonction pure. L'interface exécute les actions renvoyées.
 // Règles : rien n'est enregistré sans confirmation explicite (« Confirmer » ou « oui »). Jamais de devinette silencieuse.
@@ -43,6 +43,8 @@ export interface EngineContext {
   typicalAmounts: Record<string, number>;
   /** Formule d'adresse de cette réponse : « ma chérie », « Titi », « love » ou « mon chaton ». */
   term: string;
+  /** Tirage entre 0 et 1 pour le message occasionnel (l'interface passe Math.random ; absent = pas de message). */
+  random?: () => number;
   /** Sens appris des corrections, par motif normalisé. */
   learnedSenses?: Record<string, Sense>;
   /** Espace appris des corrections, par motif normalisé. */
@@ -172,8 +174,12 @@ function saveOutcome(draft: Draft, amount: number, ctx: EngineContext, reply: st
   const entry = entryOf(draft, amount, ctx);
   // Astuce seulement si la dépense sort nettement de l'habitude de sa catégorie.
   const tip = entry.type === 'depense' && entry.space === 'personnel' ? tipAfterExpense(entry.categoryId, entry.amount, ctx.transactions) : undefined;
-  return { pending: IDLE, reply: tip ? `${reply}
-${tip}` : reply, options: [], action: { type: 'save', entry } };
+  // Pastille « salaire » à chaque fois ; message chaleureux seulement de temps en temps (tirage, injectable en test).
+  const badge = salaryBadge(entry.motif || entry.label);
+  // Sans tirage fourni (tests, moteur pur) : pas de message occasionnel, la réponse reste exacte.
+  const note = ctx.random ? friendlyNote(entry, ctx.random()) : undefined;
+  const lines = [badge, reply, tip, note].filter((line): line is string => Boolean(line));
+  return { pending: IDLE, reply: lines.join('\n'), options: [], action: { type: 'save', entry } };
 }
 
 // Montant connu : confirmation si petit, doublon, puis validation (ou enregistrement direct).

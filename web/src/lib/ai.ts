@@ -47,8 +47,23 @@ async function call<T>(
   }
 }
 
-export function assistOnline(text: string, today: string): Promise<AiOutcome<AssistResult>> {
-  return call<AssistResult>('/v1/ai/assist', { text, today }, (data) => data.result as AssistResult | undefined);
+// Derniers échanges (texte seul) et résumé des chiffres de la personne, pour répondre dans le fil sans rien inventer.
+export interface AssistTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export function assistOnline(
+  text: string,
+  today: string,
+  history: AssistTurn[] = [],
+  context = '',
+): Promise<AiOutcome<AssistResult>> {
+  return call<AssistResult>(
+    '/v1/ai/assist',
+    { text, today, history: history.slice(-8), context: context.slice(0, 600) },
+    (data) => data.result as AssistResult | undefined,
+  );
 }
 
 // Prénom proposé à partir de la partie de l'adresse avant « @ » (rien d'autre n'est envoyé). Chaîne vide : aucun prénom trouvé.
