@@ -4,12 +4,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { relaunchTour } from '../features/tour/GuidedTour';
 import { setBudget } from '../lib/budgetStore';
+import { buildBackup, downloadBackup } from '../lib/backup';
 import { GLOBAL_BUDGET_ID } from '../lib/budgets';
 import { categoriesOfSpace } from '../lib/spaces';
 import { isValidEmail } from '../lib/email';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
 import { enablePush, pushConfigured, pushSupported, type PushResult } from '../lib/push';
-import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
+import { getSyncSnapshot, requestSync, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
@@ -242,6 +243,8 @@ export function Settings() {
         </p>
       </section>
 
+      <BackupCard />
+
       <section className="card list" aria-label="Gestion des données">
         <Link to="/categories" className="row row-button">
           <span className="row-label">Catégories</span>
@@ -395,5 +398,56 @@ function BudgetField({ label, value, onSave }: { label: string; value: number; o
         onKeyDown={onKey}
       />
     </label>
+  );
+}
+
+// Sauvegarde : fichier Excel téléchargeable à tout moment, et état de l'envoi au serveur.
+function BackupCard() {
+  const pending = useLiveQuery(() => db.outbox.where('status').equals('pending').count(), [], 0);
+  const refused = useLiveQuery(() => db.outbox.where('status').equals('failed').count(), [], 0);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function save() {
+    setBusy(true);
+    setMessage('');
+    try {
+      const { bytes, filename } = await buildBackup();
+      downloadBackup(bytes, filename);
+      setMessage('Sauvegarde téléchargée.');
+    } catch {
+      setMessage('La sauvegarde a échoué. Réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="backup-title">
+      <h2 id="backup-title" className="section-title">
+        Sauvegarde
+      </h2>
+      <p className="muted">
+        Fichier Excel avec tout ce que cet appareil garde : mouvements, catégories, budgets, Mashia, assistant et réglages.
+      </p>
+      <button type="button" className="btn-secondary" disabled={busy} onClick={() => void save()}>
+        Télécharger la sauvegarde Excel
+      </button>
+      {message && (
+        <p className="muted small" role="status">
+          {message}
+        </p>
+      )}
+      <p className="muted small" role="status">
+        {refused > 0
+          ? `${refused} élément(s) refusé(s) par le serveur : ils ne sont pas enregistrés en ligne. Télécharge la sauvegarde Excel.`
+          : pending > 0
+            ? `${pending} élément(s) en attente d’envoi au serveur.`
+            : 'Aucun élément en attente d’envoi au serveur.'}
+      </p>
+      <button type="button" className="btn-secondary" onClick={() => void requestSync()}>
+        Envoyer maintenant
+      </button>
+    </section>
   );
 }
