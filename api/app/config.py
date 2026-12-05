@@ -53,10 +53,17 @@ class Settings:
     cron_secret: str = field(default="", repr=False)
     # Développement local uniquement : renvoie le code de connexion dans la réponse (jamais en production).
     dev_otp_echo: bool = False
+    # Copie de secours Google Sheets (Apps Script) : adresse et jeton, vides = désactivée.
+    sheets_mirror_url: str = field(default="", repr=False)
+    sheets_mirror_token: str = field(default="", repr=False)
 
     @property
     def email_enabled(self) -> bool:
         return bool(self.brevo_api_key and self.email_from)
+
+    @property
+    def sheets_mirror_enabled(self) -> bool:
+        return bool(self.sheets_mirror_url and self.sheets_mirror_token)
 
     @property
     def push_enabled(self) -> bool:
@@ -102,4 +109,6 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         admin_email=source.get("ADMIN_EMAIL", "").strip().lower(),
         cron_secret=source.get("CRON_SECRET", "").strip(),
         dev_otp_echo=_flag(source.get("DEV_OTP_ECHO", "")),
+        sheets_mirror_url=source.get("GSHEET_MIRROR_URL", "").strip(),
+        sheets_mirror_token=source.get("GSHEET_MIRROR_TOKEN", "").strip(),
     )

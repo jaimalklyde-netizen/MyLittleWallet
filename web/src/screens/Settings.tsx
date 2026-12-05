@@ -9,7 +9,7 @@ import { categoriesOfSpace } from '../lib/spaces';
 import { isValidEmail } from '../lib/email';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
 import { enablePush, pushConfigured, pushSupported, type PushResult } from '../lib/push';
-import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
+import { getSyncSnapshot, requestSync, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
@@ -242,6 +242,8 @@ export function Settings() {
         </p>
       </section>
 
+      <OnlineCopyCard />
+
       <section className="card list" aria-label="Gestion des données">
         <Link to="/categories" className="row row-button">
           <span className="row-label">Catégories</span>
@@ -395,5 +397,32 @@ function BudgetField({ label, value, onSave }: { label: string; value: number; o
         onKeyDown={onKey}
       />
     </label>
+  );
+}
+
+// Copie en ligne : ce qui n'est pas encore parti vers le serveur (et la copie Google Sheets qui en découle).
+function OnlineCopyCard() {
+  const pending = useLiveQuery(() => db.outbox.where('status').equals('pending').count(), [], 0);
+  const refused = useLiveQuery(() => db.outbox.where('status').equals('failed').count(), [], 0);
+
+  return (
+    <section className="card" aria-labelledby="online-title">
+      <h2 id="online-title" className="section-title">
+        Copie en ligne
+      </h2>
+      <p className="muted">
+        Chaque saisie est envoyée au serveur, qui tient une copie de secours dans une feuille Google. L’appareil reste la source principale.
+      </p>
+      <p className="muted small" role="status">
+        {refused > 0
+          ? `${refused} élément(s) refusé(s) par le serveur : ils ne sont pas en ligne pour le moment.`
+          : pending > 0
+            ? `${pending} élément(s) en attente d’envoi au serveur.`
+            : 'Aucun élément en attente d’envoi au serveur.'}
+      </p>
+      <button type="button" className="btn-secondary" onClick={() => void requestSync()}>
+        Envoyer maintenant
+      </button>
+    </section>
   );
 }

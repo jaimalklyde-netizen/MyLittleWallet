@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { db, type Category } from '../db';
+import { requestSync } from '../lib/sync/engine';
 
 // Gestion des catégories : ajout, archivage. Les catégories archivées restent visibles dans l'historique.
 export function Categories() {
@@ -14,10 +15,12 @@ export function Categories() {
     if (!trimmed) return;
     await db.categories.add({ id: `cat-${crypto.randomUUID()}`, name: trimmed, kind, active: true });
     setName('');
+    void requestSync();
   }
 
   async function toggle(category: Category) {
     await db.categories.update(category.id, { active: !category.active });
+    void requestSync();
   }
 
   const groups: { kind: Category['kind']; title: string }[] = [
