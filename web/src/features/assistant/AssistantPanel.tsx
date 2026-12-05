@@ -249,6 +249,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       await db.profile.update('me', { assistantLearned: { senses, spaces } });
     }
     if (learn.categoryId) await learnFromChoice(learn.key, learn.categoryId, learn.suggestedFirst);
+    void requestSync();
   }
 
   async function reply(text: string, next: string[]) {
@@ -287,6 +288,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     }
     if (action.type === 'set-nickname') {
       await db.profile.update('me', { assistantNickname: action.name });
+      void requestSync();
       return;
     }
     if (action.type === 'stop') {

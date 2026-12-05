@@ -18,6 +18,9 @@ export interface SettingsSnapshot {
   locationConsent?: boolean;
   tourDone?: boolean;
   tourHidden?: boolean;
+  /** Assistant : surnom et apprentissage des corrections (sens, espaces), pour retrouver l'assistant sur un autre appareil. */
+  assistantNickname?: string;
+  assistantLearned?: Profile['assistantLearned'];
   categories: Category[];
 }
 
@@ -71,6 +74,8 @@ export async function currentSnapshot(): Promise<SettingsSnapshot> {
     assistantAutoSave: profile?.assistantAutoSave,
     locationConsent: profile?.locationConsent,
     tourDone: profile?.tourDone,
+    assistantNickname: profile?.assistantNickname,
+    assistantLearned: profile?.assistantLearned,
     tourHidden: profile?.tourHidden,
     categories,
   };
@@ -115,6 +120,8 @@ export async function applyRemote(remote: RemoteProfile): Promise<void> {
       assistantAutoSave: s.assistantAutoSave,
       locationConsent: s.locationConsent,
       tourDone: s.tourDone,
+      assistantNickname: s.assistantNickname,
+      assistantLearned: s.assistantLearned,
       tourHidden: s.tourHidden,
       onboardingDone: true,
     };

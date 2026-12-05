@@ -54,6 +54,7 @@ from .mail import EmailError, format_gnf, is_valid_address, render_document, ren
 from .push import send_web_push
 from .reminders import run_reminders
 from .security import RateLimiter, hash_token, is_valid_token_format
+from .mirror import SheetsMirror, tabs_from_pull
 from .sync import apply_events, pull_rows, save_profile
 
 logger = logging.getLogger("mlw.api")
@@ -235,6 +236,12 @@ def create_app(
     models = load_models(settings.ai_config_path or DEFAULT_AI_CONFIG)
     router = AIRouter(models, settings.ai_keys, client, **({"clock": clock} if clock else {}))
     limiter = RateLimiter(**({"clock": clock} if clock else {}))
+
+    def mirror_snapshot(user_id: str) -> dict[str, Any]:
+        with session_factory() as session:
+            return tabs_from_pull(pull_rows(session, user_id))
+
+    mirror = SheetsMirror(settings.sheets_mirror_url, settings.sheets_mirror_token, client, mirror_snapshot)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -443,6 +450,8 @@ def create_app(
             result = apply_events(session, body.events, now, principal.user_id)
             await process_due(session, client, settings, now)
             session.commit()
+        if result.accepted:
+            mirror.schedule(principal.user_id)
         return {"accepted": result.accepted, "rejected": result.rejected, "serverTime": now.isoformat() + "Z"}
 
     @app.get("/v1/sync/pull")
@@ -464,6 +473,8 @@ def create_app(
             except ValueError as exc:
                 raise HTTPException(status_code=413, detail="Réglages trop volumineux") from exc
             session.commit()
+        if saved:
+            mirror.schedule(principal.user_id)
         return {"saved": saved}
 
     @app.get("/v1/sync/status")

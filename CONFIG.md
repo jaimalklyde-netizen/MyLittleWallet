@@ -105,5 +105,5 @@ Le script affiche seulement si chaque variable est présente ou absente. Il n'af
 ## Ce qui n'est pas encore branché
 
 - Déploiement automatique sur Hugging Face : pas de workflow à ce stade.
-- Google Sheets : phase 6.
+- Google Sheets : copie de secours écrite par le serveur. Variables `GSHEET_MIRROR_URL` (adresse `/exec` du script) et `GSHEET_MIRROR_TOKEN` (jeton). Script : `api/scripts/copie-google-sheets.gs`.
 - Aucun appel réel à Brevo ni aux fournisseurs d'IA n'a été fait pendant le développement, faute de clés.
