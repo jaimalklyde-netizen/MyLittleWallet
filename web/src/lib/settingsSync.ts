@@ -21,6 +21,7 @@ export interface SettingsSnapshot {
   /** Assistant : surnom et apprentissage des corrections (sens, espaces), pour retrouver l'assistant sur un autre appareil. */
   assistantNickname?: string;
   assistantLearned?: Profile['assistantLearned'];
+  finance?: Profile['finance'];
   categories: Category[];
 }
 
@@ -77,6 +78,7 @@ export async function currentSnapshot(): Promise<SettingsSnapshot> {
     assistantNickname: profile?.assistantNickname,
     assistantLearned: profile?.assistantLearned,
     tourHidden: profile?.tourHidden,
+    finance: profile?.finance,
     categories,
   };
 }
@@ -123,6 +125,7 @@ export async function applyRemote(remote: RemoteProfile): Promise<void> {
       assistantNickname: s.assistantNickname,
       assistantLearned: s.assistantLearned,
       tourHidden: s.tourHidden,
+      finance: s.finance,
       onboardingDone: true,
     };
     await db.profile.put(next);

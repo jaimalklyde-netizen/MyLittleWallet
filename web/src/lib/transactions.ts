@@ -16,6 +16,8 @@ export interface TransactionLocation {
 }
 
 export interface NewTransaction {
+  /** Identifiant imposé (opérations récurrentes : un seul exemplaire par mois, sur tous les appareils). */
+  id?: string;
   type: TxType;
   amount: number;
   motif: string;
@@ -52,7 +54,7 @@ async function queueTransaction(id: string, operation: 'create' | 'update' | 'de
 export async function createTransaction(input: NewTransaction): Promise<string> {
   const now = new Date().toISOString();
   const tx: Transaction = {
-    id: crypto.randomUUID(),
+    id: input.id ?? crypto.randomUUID(),
     type: input.type,
     amount: Math.round(input.amount),
     motif: input.motif.trim() || '',

@@ -76,6 +76,9 @@ export function Analyse() {
       <h1 className="title">Analyse</h1>
 
       <WealthCard transactions={all} />
+      <Link to="/finances" className="btn-secondary finance-link">
+        Récurrences, objectifs, dettes et portefeuilles ›
+      </Link>
 
       {plan && (
         <section className="card" aria-labelledby="plan-title">
