@@ -61,7 +61,7 @@ export function assistOnline(
 ): Promise<AiOutcome<AssistResult>> {
   return call<AssistResult>(
     '/v1/ai/assist',
-    { text, today, history: history.slice(-8), context: context.slice(0, 1200) },
+    { text, today, history: history.slice(-8), context: context.slice(0, 4000) },
     (data) => data.result as AssistResult | undefined,
   );
 }

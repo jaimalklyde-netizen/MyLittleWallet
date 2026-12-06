@@ -1,12 +1,15 @@
-// Ce que l'assistant en ligne reçoit en plus de la phrase : les derniers échanges et un résumé du mois.
-// Rien d'autre : pas de dates précises, pas de motifs, pas d'identifiants. Le serveur borne les deux champs.
+// Ce que l'assistant en ligne reçoit en plus de la phrase : les derniers échanges et les faits de la base locale
+// (totaux, catégories et budgets, patrimoine, objectifs, dettes, récurrences, portefeuilles).
+// Pas de motifs libres, pas de dates précises d'opérations, pas d'identifiants. Le serveur borne les deux champs.
 
-import type { AssistantMessage, Category, Transaction } from '../../db';
+import type { AssistantMessage, Budget, Category, Transaction } from '../../db';
 import type { AssistTurn } from '../ai';
+import { debtPayoff, goalProgress, upcoming, walletLines, type FinanceSettings } from '../finance';
+import { computeWealth } from '../wealth';
 
 const HISTORY_TURNS = 6;
 const TURN_CHARS = 400;
-const CONTEXT_CHARS = 1200;
+export const CONTEXT_CHARS = 4000;
 
 // Derniers échanges de la conversation en cours, du plus ancien au plus récent (texte tronqué).
 export function onlineHistory(messages: AssistantMessage[]): AssistTurn[] {
@@ -16,32 +19,109 @@ export function onlineHistory(messages: AssistantMessage[]): AssistTurn[] {
     .map((message) => ({ role: message.role as AssistTurn['role'], text: message.text.trim().slice(0, TURN_CHARS) }));
 }
 
-// Totaux du mois civil (hors suppressions) et noms des catégories de dépenses actives.
-export function onlineContext(transactions: Transaction[], categories: Category[], today: string): string {
+export interface FactsInput {
+  transactions: Transaction[];
+  categories: Category[];
+  budgets: Budget[];
+  finance: FinanceSettings;
+  modes: string[];
+  today: string;
+}
+
+// Faits du compte, en français, lisibles par le modèle. Chaque bloc est court et borné.
+export function assistantFacts(input: FactsInput): string {
+  const { today } = input;
   const month = today.slice(0, 7);
-  let income = 0;
-  let expense = 0;
-  const bySpace = new Map<string, { in: number; out: number; count: number }>();
-  for (const tx of transactions) {
-    if (tx.deletedAt || !tx.date.startsWith(month)) continue;
-    const space = bySpace.get(tx.space) ?? { in: 0, out: 0, count: 0 };
-    space.count += 1;
-    if (tx.type === 'entree') space.in += tx.amount;
-    else if (tx.type === 'depense') space.out += tx.amount;
-    bySpace.set(tx.space, space);
-    if (tx.type === 'entree') income += tx.amount;
-    else if (tx.type === 'depense') expense += tx.amount;
+  const live = input.transactions.filter((t) => !t.deletedAt);
+  const thisMonth = live.filter((t) => t.date.startsWith(month));
+  const income = sum(thisMonth.filter((t) => t.type === 'entree'));
+  const expense = sum(thisMonth.filter((t) => t.type === 'depense'));
+  const lines: string[] = [];
+
+  lines.push(`Ce mois (${month}) : entrées ${income} GNF, dépenses ${expense} GNF, solde ${income - expense} GNF.`);
+
+  const spaces = ['personnel', 'investissement', 'epargne', 'dette'].map((space) => {
+    const rows = thisMonth.filter((t) => t.space === space);
+    return `${space} : ${rows.length} opération(s), entrées ${sum(rows.filter((t) => t.type === 'entree'))} GNF, sorties ${sum(rows.filter((t) => t.type === 'depense'))} GNF`;
+  });
+  lines.push(`Par espace : ${spaces.join(' ; ')}.`);
+
+  // Catégories de dépenses du mois, avec budget quand il existe.
+  const names = new Map(input.categories.map((c) => [c.id, c.name]));
+  const budgetOf = new Map(input.budgets.filter((b) => b.categoryId).map((b) => [b.categoryId as string, b.amount]));
+  const byCategory = new Map<string, number>();
+  for (const t of thisMonth) {
+    if (t.type !== 'depense' || !t.categoryId) continue;
+    byCategory.set(t.categoryId, (byCategory.get(t.categoryId) ?? 0) + t.amount);
   }
-  const spaces = ['personnel', 'investissement', 'epargne', 'dette']
-    .map((name) => {
-      const s = bySpace.get(name);
-      return s ? `${name} : ${s.count} opération(s), entrées ${s.in} GNF, sorties ${s.out} GNF` : `${name} : aucune opération`;
-    })
-    .join(' ; ');
-  const names = categories
-    .filter((category) => category.active && category.kind === 'depense')
-    .map((category) => category.name)
-    .join(', ');
-  const text = `Ce mois (${month}) : entrées ${income} GNF, dépenses ${expense} GNF. Par espace : ${spaces}. Catégories de dépenses : ${names || 'aucune'}.`;
-  return text.slice(0, CONTEXT_CHARS);
+  const top = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (top.length > 0) {
+    lines.push(
+      `Plus grosses dépenses par catégorie : ${top
+        .map(([id, spent]) => {
+          const budget = budgetOf.get(id);
+          const name = names.get(id) ?? 'sans nom';
+          return budget ? `${name} ${spent} GNF sur un budget de ${budget} GNF (${Math.round((spent / budget) * 100)} %)` : `${name} ${spent} GNF`;
+        })
+        .join(' ; ')}.`,
+    );
+  }
+  const overBudget = [...budgetOf.entries()].filter(([id, amount]) => (byCategory.get(id) ?? 0) >= amount * 0.8).map(([id]) => names.get(id) ?? 'sans nom');
+  if (overBudget.length > 0) lines.push(`Budgets à 80 % ou plus ce mois : ${overBudget.join(', ')}.`);
+
+  const wealth = computeWealth(live);
+  lines.push(
+    `Patrimoine : épargne ${wealth.savings} GNF, placements ${wealth.investments} GNF, dettes restantes ${wealth.debt} GNF, net ${wealth.net} GNF.`,
+  );
+
+  const goals = input.finance.goals ?? [];
+  if (goals.length > 0) {
+    let left = wealth.savings;
+    lines.push(
+      `Objectifs d'épargne : ${goals
+        .map((g) => {
+          const p = goalProgress(g, left, today);
+          left = Math.max(0, left - g.target);
+          return p.missing > 0
+            ? `${g.name} ${p.percent} % (reste ${p.missing} GNF, ${p.perMonth} GNF par mois jusqu'à la date cible)`
+            : `${g.name} atteint`;
+        })
+        .join(' ; ')}.`,
+    );
+  }
+
+  if (wealth.debt > 0) {
+    const payoff = debtPayoff(wealth.debt, input.finance.debtMonthly ?? 0, today);
+    lines.push(
+      payoff
+        ? `Dette : mensualité prévue ${input.finance.debtMonthly} GNF, fin dans ${payoff.months} mois.`
+        : 'Dette : pas de mensualité prévue (le plan de remboursement est dans l’écran Finances).',
+    );
+  }
+
+  const recurring = (input.finance.recurring ?? []).filter((r) => r.active);
+  if (recurring.length > 0) {
+    lines.push(`Opérations récurrentes : ${recurring.map((r) => `${r.motif} ${r.amount} GNF le ${r.day} du mois`).join(' ; ')}.`);
+  }
+  const soon = upcoming(recurring, today).map((u) => `${u.recurrence.motif} ${u.recurrence.amount} GNF`);
+  if (soon.length > 0) lines.push(`Échéances dans les 7 prochains jours : ${soon.join(', ')}.`);
+
+  const wallets = walletLines(live, input.modes, input.finance.walletChecks);
+  if (wallets.length > 0) {
+    lines.push(
+      `Portefeuilles : ${wallets
+        .map((w) => (w.gap === undefined || w.gap === 0 ? `${w.mode} ${w.computed} GNF` : `${w.mode} calculé ${w.computed} GNF, réel déclaré ${w.real} GNF (écart ${w.gap})`))
+        .join(' ; ')}.`,
+    );
+  }
+
+  lines.push(
+    'Écrans de l’app : Accueil (saisie), Historique, Analyse (plan du mois, conseils), Finances (récurrences, objectifs, dettes, portefeuilles), Catégories, Réglages, Mashia (ventes).',
+  );
+
+  return lines.join('\n').slice(0, CONTEXT_CHARS);
+}
+
+function sum(rows: Transaction[]): number {
+  return rows.reduce((total, t) => total + t.amount, 0);
 }

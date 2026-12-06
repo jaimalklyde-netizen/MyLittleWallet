@@ -16,7 +16,7 @@ import {
 import { comprehensionReport } from '../../lib/assistant/comprehension';
 import { termAt } from '../../lib/assistant/terms';
 import { assistOnline } from '../../lib/ai';
-import { onlineContext, onlineHistory } from '../../lib/assistant/onlineContext';
+import { assistantFacts, onlineHistory } from '../../lib/assistant/onlineContext';
 import { deleteConversation } from '../../lib/assistant/conversations';
 import { logout } from '../../lib/auth';
 import { apiUrlConfigured } from '../../lib/sync/api';
@@ -163,6 +163,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const transactions = useLiveQuery(() => db.transactions.toArray(), [], []);
   const lexicon = useLiveQuery(() => db.lexicon.toArray(), [], []);
   const profile = useLiveQuery(() => db.profile.get('me'), [], undefined);
+  const budgetRows = useLiveQuery(() => db.budgets.toArray(), [], []);
 
   const [conversation, setConversation] = useState<string>(readConversation);
   const [view, setView] = useState<'chat' | 'conversations'>('chat');
@@ -339,7 +340,14 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       text,
       context.today,
       onlineHistory(stored),
-      onlineContext(transactions, categories, context.today),
+      assistantFacts({
+        transactions,
+        categories,
+        budgets: budgetRows,
+        finance: profile?.finance ?? {},
+        modes: profile?.paymentModes ?? [],
+        today: context.today,
+      }),
     );
     setBusy(false);
 
