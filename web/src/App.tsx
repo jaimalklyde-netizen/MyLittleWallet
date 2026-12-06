@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { requestSync } from './lib/sync/engine';
 import { enqueueLegacyTransactions } from './lib/sync/legacy';
-import { uploadOnce } from './lib/sync/fullUpload';
+import { syncDailyIfDue, uploadOnce } from './lib/sync/fullUpload';
 import { HashRouter, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type OperationSpace, type Transaction } from './db';
@@ -75,10 +75,12 @@ function Shell() {
   // Synchronisation (cahier, section 14) : au démarrage, au retour du réseau et à la reprise de l'onglet.
   useEffect(() => {
     if (!onboarded || !signedIn) return;
-    void enqueueLegacyTransactions().then(() => uploadOnce()).then(() => requestSync());
-    const onOnline = () => void requestSync();
+    // Envoi complet une fois par jour, dès qu'il y a une connexion (syncDailyIfDue), puis synchro normale.
+    const resync = () => void syncDailyIfDue().then(() => requestSync());
+    void enqueueLegacyTransactions().then(() => uploadOnce()).then(resync);
+    const onOnline = resync;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void requestSync();
+      if (document.visibilityState === 'visible') resync();
     };
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
@@ -160,7 +162,7 @@ function Shell() {
         )}
       </Sheet>
 
-      <Sheet open={assistantOpen} title="Assistant · Bébé Klyde ❤️" onClose={closeAssistant}>
+      <Sheet open={assistantOpen} title="Assistant · Bébé Klyde ❤️" onClose={closeAssistant} expandable>
         {assistantOpen && <AssistantPanel onClose={closeAssistant} />}
       </Sheet>
 

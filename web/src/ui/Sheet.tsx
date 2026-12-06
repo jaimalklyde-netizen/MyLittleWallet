@@ -16,12 +16,15 @@ export function Sheet({
   title,
   onClose,
   placement = 'bottom',
+  expandable = false,
   children,
 }: {
   open: boolean;
   title: string;
   onClose: () => void;
   placement?: 'bottom' | 'center';
+  // Glisser vers le haut allonge la feuille (jusqu'au plafond de l'écran) au lieu de résister.
+  expandable?: boolean;
   children: ReactNode;
 }) {
   const element = useRef<HTMLDialogElement>(null);
@@ -35,13 +38,15 @@ export function Sheet({
   const lastBody = useRef<ReactNode>(null);
   if (open) lastBody.current = children;
   // Geste de glissement en cours : point de départ, dernier point et vitesse.
-  const drag = useRef<{ id: number; startY: number; lastY: number; lastT: number; speed: number; offset: number } | null>(null);
+  const drag = useRef<{ id: number; startY: number; startHeight: number; lastY: number; lastT: number; speed: number; offset: number } | null>(null);
   const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   useEffect(() => {
     const dialog = element.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      // Hauteur remise à celle du contenu à chaque ouverture (un allongement précédent ne reste pas).
+      dialog.style.height = '';
       dialog.showModal();
       // Le navigateur donne le focus à la première puce (contour bleu, choix déjà actif) : on le pose sur le titre.
       titleRef.current?.focus({ preventScroll: true });
@@ -104,7 +109,15 @@ export function Sheet({
   function grabStart(event: ReactPointerEvent<HTMLDivElement>) {
     if (placement === 'center') return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, lastT: event.timeStamp, speed: 0, offset: 0 };
+    drag.current = {
+      id: event.pointerId,
+      startY: event.clientY,
+      startHeight: element.current?.offsetHeight ?? 0,
+      lastY: event.clientY,
+      lastT: event.timeStamp,
+      speed: 0,
+      offset: 0,
+    };
   }
 
   function grabMove(event: ReactPointerEvent<HTMLDivElement>) {
@@ -112,6 +125,16 @@ export function Sheet({
     const dialog = element.current;
     if (!current || !dialog || current.id !== event.pointerId) return;
     const raw = event.clientY - current.startY;
+    if (expandable && raw < 0) {
+      // Vers le haut : la feuille s'allonge, jusqu'au plafond de l'écran (hauteur max de la feuille).
+      const ceiling = Math.min(window.innerHeight * 0.92, (window.visualViewport?.height ?? window.innerHeight) - 12);
+      dialog.style.height = `${Math.round(Math.min(ceiling, current.startHeight - raw))}px`;
+      current.offset = 0;
+      current.lastY = event.clientY;
+      current.lastT = event.timeStamp;
+      setOffset(dialog, 0, false);
+      return;
+    }
     // Vers le haut, la feuille résiste : elle ne monte pas au-delà de sa place.
     const offset = raw < 0 ? raw * 0.2 : raw;
     const elapsed = Math.max(1, event.timeStamp - current.lastT);

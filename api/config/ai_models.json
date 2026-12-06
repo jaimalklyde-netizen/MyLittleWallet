@@ -15,12 +15,12 @@
       "rpd": 14400,
       "free": true,
       "priority": 5,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "gemini-flash-lite",
       "provider": "gemini",
-      "model": "gemini-2.0-flash-lite",
+      "model": "gemini-3.5-flash-lite",
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "capabilities": [
         "text",
@@ -30,13 +30,13 @@
       "rpm": 30,
       "rpd": 1500,
       "free": true,
-      "priority": 15,
+      "priority": 10,
       "enabled": true
     },
     {
-      "id": "openrouter-llama-3b-free",
+      "id": "openrouter-gemma-4-31b-free",
       "provider": "openrouter",
-      "model": "meta-llama/llama-3.2-3b-instruct:free",
+      "model": "google/gemma-4-31b-it:free",
       "base_url": "https://openrouter.ai/api/v1",
       "capabilities": [
         "text",
@@ -46,7 +46,7 @@
       "rpm": 20,
       "rpd": 50,
       "free": true,
-      "priority": 18,
+      "priority": 12,
       "enabled": true
     },
     {
@@ -63,7 +63,7 @@
       "rpd": 1000,
       "free": true,
       "priority": 25,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "groq-llama-70b",
@@ -79,12 +79,12 @@
       "rpd": 1000,
       "free": true,
       "priority": 35,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "gemini-flash",
       "provider": "gemini",
-      "model": "gemini-2.0-flash",
+      "model": "gemini-3.5-flash",
       "base_url": "https://generativelanguage.googleapis.com/v1beta",
       "capabilities": [
         "text",
@@ -94,13 +94,13 @@
       "rpm": 15,
       "rpd": 1500,
       "free": true,
-      "priority": 45,
+      "priority": 20,
       "enabled": true
     },
     {
-      "id": "openrouter-llama-70b-free",
+      "id": "openrouter-nemotron-free",
       "provider": "openrouter",
-      "model": "meta-llama/llama-3.3-70b-instruct:free",
+      "model": "nvidia/nemotron-3.5-super-vl:free",
       "base_url": "https://openrouter.ai/api/v1",
       "capabilities": [
         "text",
@@ -110,7 +110,7 @@
       "rpm": 20,
       "rpd": 50,
       "free": true,
-      "priority": 55,
+      "priority": 22,
       "enabled": true
     },
     {
@@ -127,7 +127,7 @@
       "rpd": 300,
       "free": true,
       "priority": 65,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "mistral-small",
@@ -143,7 +143,7 @@
       "rpd": 1000,
       "free": true,
       "priority": 75,
-      "enabled": true
+      "enabled": false
     },
     {
       "id": "openai-mini",

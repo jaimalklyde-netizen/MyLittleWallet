@@ -39,6 +39,8 @@ export interface Profile {
   assistantLearned?: { senses: Record<string, 'depense' | 'entree'>; spaces?: Record<string, LearnedSpace> };
   /** Envoi complet fait pour cet appareil (voir lib/sync/fullUpload.ts). */
   fullUploadDone?: boolean;
+  /** Jour (AAAA-MM-JJ, heure locale) de la dernière envoi complet automatique. Local seulement. */
+  lastFullSyncDay?: string;
   /** Prénom proposé par l'IA à partir de la partie de l'adresse avant « @ », et l'adresse concernée. Local seulement. */
   suggestedName?: string;
   suggestedFor?: string;

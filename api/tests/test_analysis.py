@@ -155,7 +155,7 @@ BODY: dict[str, Any] = {
 
 
 def ai_harness(handler: Any) -> Harness:
-    return build(make_settings(ai_keys={"groq": "cle-de-test"}), handler=handler)
+    return build(make_settings(ai_keys={"openrouter": "cle-de-test"}), handler=handler)
 
 
 def chat_reply(content: str) -> httpx.Response:

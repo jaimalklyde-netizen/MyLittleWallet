@@ -1,6 +1,6 @@
 // Envoi complet : tout ce que l'appareil garde est mis dans la file d'envoi, même ce qui a déjà été marqué « synchronisé ».
 // Sert au premier chargement après une mise à jour (données écrites avant la file d'envoi, ou avant la copie Google Sheets)
-// et au bouton « Envoyer maintenant ». Le serveur ignore les versions qu'il a déjà ; rien n'est écrasé par une version plus ancienne.
+// et, une fois par jour, dès qu'il y a une connexion (syncDailyIfDue). Le serveur ignore les versions qu'il a déjà ; rien n'est écrasé par une version plus ancienne.
 // Les réglages ne passent pas ici : ils gardent leur réconciliation (un appareil plus ancien ne doit pas écraser le compte).
 
 import { db } from '../../db';
@@ -86,4 +86,22 @@ export async function uploadOnce(): Promise<void> {
   if (!profile || profile.fullUploadDone) return;
   await queueEverything();
   await db.profile.update('me', { fullUploadDone: true });
+}
+
+// Une fois par jour (heure locale), dès qu'il y a une connexion : tout repart vers le serveur. Renvoie true si l'envoi a eu lieu.
+export async function syncDailyIfDue(now = new Date()): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  const profile = await db.profile.get('me');
+  if (!profile || !profile.fullUploadDone) return false; // le premier envoi complet passe avant
+  const day = localDay(now);
+  if (profile.lastFullSyncDay === day) return false;
+  await queueEverything(now);
+  await db.profile.update('me', { lastFullSyncDay: day });
+  return true;
+}
+
+function localDay(now: Date): string {
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const date = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${date}`;
 }

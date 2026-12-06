@@ -9,8 +9,7 @@ import { categoriesOfSpace } from '../lib/spaces';
 import { isValidEmail } from '../lib/email';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
 import { enablePush, pushConfigured, pushSupported, type PushResult } from '../lib/push';
-import { getSyncSnapshot, requestSync, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
-import { queueEverything } from '../lib/sync/fullUpload';
+import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/engine';
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
@@ -421,9 +420,7 @@ function OnlineCopyCard() {
             ? `${pending} élément(s) en attente d’envoi au serveur.`
             : 'Aucun élément en attente d’envoi au serveur.'}
       </p>
-      <button type="button" className="btn-secondary" onClick={() => void queueEverything().then(() => requestSync())}>
-        Envoyer maintenant
-      </button>
+      <p className="muted small">Envoi automatique : une fois par jour, dès qu’il y a une connexion.</p>
     </section>
   );
 }

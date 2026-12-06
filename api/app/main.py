@@ -60,6 +60,8 @@ from .sync import apply_events, pull_rows, save_profile
 logger = logging.getLogger("mlw.api")
 
 EMAIL_PROCESS_SECONDS = 60
+# Rappels d'inactivité : vérifiés par le serveur lui-même (le planning GitHub saute des créneaux).
+REMINDER_CHECK_SECONDS = 1800
 HEALTH_CHECK_SECONDS = 600
 SYNC_LIMIT = (120, 60.0)  # appels par minute et par compte
 AI_LIMIT = (30, 3600.0)  # appels par heure et par compte
@@ -72,10 +74,16 @@ MAX_DOCUMENT_BYTES = 2_000_000
 APP_STARTED_AT = datetime.now(UTC).replace(tzinfo=None)
 
 SYSTEM_ASSIST = (
-    "Tu lis une phrase de saisie d'argent en français (francs guinéens, GNF). "
+    "Tu es l'assistante de MyLittleWallet, une application de suivi d'argent en français (francs guinéens, GNF). "
+    "L'application a quatre espaces : personnel (dépenses et entrées du quotidien), investissement (achats et revenus), "
+    "épargne (versements et retraits) et dette (emprunts et remboursements). Elle a aussi un projet Mashia (ventes, achats, charges), "
+    "une analyse du mois, un historique, des catégories et des budgets. Une saisie se confirme toujours par l'utilisateur. "
     "Réponds uniquement en JSON : "
     '{"kind": "expense" ou "income" ou "answer" ou "unknown", "amount": entier en GNF, "motif": texte court, "answer": texte court}. '
     "Une dépense ou une entrée a un montant entier. Une question donne kind answer. Sinon kind unknown. "
+    "Tu ne connais pas les chiffres de la personne, sauf ceux donnés dans le contexte : n'en invente jamais. "
+    "Si la question porte sur ses chiffres et qu'ils ne sont pas dans le contexte, dis-le et propose d'ouvrir l'analyse. "
+    "Réponds en deux ou trois phrases au plus, en tenant compte de l'échange précédent. "
     "Dans le champ answer, tutoie toujours la personne et appelle-la « ma chérie », « Titi », « love » ou « mon chaton », en variant d'une réponse à l'autre, avec un ou deux emojis adaptés (💛, 📊, 🤔). "
     "Le champ motif reste sans emoji."
 )
@@ -135,9 +143,17 @@ class OtpVerifyBody(BaseModel):
     purpose: Literal["login", "admin"] = "login"
 
 
+class AssistTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=400)
+
+
 class AssistBody(BaseModel):
     text: str = Field(min_length=1, max_length=200)
     today: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    # Derniers échanges de la conversation, et noms des catégories : pour répondre dans le fil, sans rien inventer.
+    history: list[AssistTurn] = Field(default_factory=list, max_length=8)
+    context: str = Field(default="", max_length=600)
 
 
 class NameBody(BaseModel):
@@ -223,6 +239,18 @@ class PushAlertBody(BaseModel):
     tag: str = Field(min_length=1, max_length=120)
 
 
+def _assist_user_prompt(body: "AssistBody") -> str:
+    """Message envoyé au modèle : date, contexte de l'application, échanges récents, puis la phrase à classer."""
+    parts = ["Date du jour : " + body.today + "."]
+    if body.context.strip():
+        parts.append("Contexte de l'application (chiffres et noms de la personne) :\n" + body.context.strip())
+    if body.history:
+        lines = [("Elle" if turn.role == "user" else "Toi") + " : " + turn.text.strip() for turn in body.history]
+        parts.append("Échanges récents :\n" + ("\n").join(lines))
+    parts.append("Phrase à traiter : " + body.text)
+    return ("\n\n").join(parts)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -243,11 +271,22 @@ def create_app(
 
     mirror = SheetsMirror(settings.sheets_mirror_url, settings.sheets_mirror_token, client, mirror_snapshot)
 
+    async def send_push_now(subscription: dict[str, Any], payload: dict[str, Any]) -> int:
+        if not settings.push_enabled:
+            return 0
+        return await run_in_threadpool(send_web_push, subscription, payload, settings.vapid_private_key, settings.vapid_subject)
+
+    async def _run_reminders() -> None:
+        with session_factory() as session:
+            await run_reminders(session, client, settings, _utcnow(), send_push_now)
+            session.commit()
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         tasks: list[asyncio.Task[None]] = []
         if start_background:
             tasks.append(asyncio.create_task(_periodic(EMAIL_PROCESS_SECONDS, _run_email_queue)))
+            tasks.append(asyncio.create_task(_periodic(REMINDER_CHECK_SECONDS, _run_reminders)))
             if router.is_available("json"):
                 tasks.append(asyncio.create_task(_periodic(HEALTH_CHECK_SECONDS, router.health_check)))
         try:
@@ -616,7 +655,7 @@ def create_app(
         result = await rt.ask_json(
             task="assist",
             system=SYSTEM_ASSIST,
-            user=f"Date du jour : {body.today}. Phrase : {body.text}",
+            user=_assist_user_prompt(body),
             validator=validate_assist,
         )
         if result is None:

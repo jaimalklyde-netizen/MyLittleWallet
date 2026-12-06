@@ -1544,6 +1544,35 @@ a.chip {
   font-size: 15px;
   font-weight: 500;
 }
+
+/* Une conversation : son bouton d'ouverture, et à droite la corbeille (suppression après confirmation). */
+.conversation-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-row .conversation-item {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.conversation-delete {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 14px;
+  border: 1px solid var(--sep);
+  background: var(--card);
+  color: var(--danger, #c62828);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .link-button.small {
   min-height: 32px;
   padding: 4px 6px;

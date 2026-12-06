@@ -110,6 +110,8 @@ async function applyRecord(record: RemoteRecord): Promise<boolean> {
       return true;
     }
     case 'assistantMessage': {
+      // Suppression d'un message (conversation retirée ailleurs) : il n'est pas non plus recréé ici.
+      if (record.deletedAt) return (await db.assistantMessages.where('uid').equals(record.id).delete()) > 0;
       // Message immuable, identifié par son uid : déjà présent, il n'est pas ajouté une seconde fois.
       if (await db.assistantMessages.where('uid').equals(record.id).first()) return false;
       if (typeof payload.conversation !== 'string' || typeof payload.text !== 'string') return false;
