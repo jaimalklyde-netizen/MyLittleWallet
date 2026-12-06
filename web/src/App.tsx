@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { requestSync } from './lib/sync/engine';
 import { enqueueLegacyTransactions } from './lib/sync/legacy';
 import { syncDailyIfDue, uploadOnce } from './lib/sync/fullUpload';
+import { applyRecurring } from './lib/financeStore';
+import { Finances } from './screens/Finances';
 import { HashRouter, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type OperationSpace, type Transaction } from './db';
@@ -76,7 +78,8 @@ function Shell() {
   useEffect(() => {
     if (!onboarded || !signedIn) return;
     // Envoi complet une fois par jour, dès qu'il y a une connexion (syncDailyIfDue), puis synchro normale.
-    const resync = () => void syncDailyIfDue().then(() => requestSync());
+    // Opérations récurrentes échues créées d'abord (identifiant stable : pas de doublon entre appareils).
+    const resync = () => void applyRecurring().then(() => syncDailyIfDue()).then(() => requestSync());
     void enqueueLegacyTransactions().then(() => uploadOnce()).then(resync);
     const onOnline = resync;
     const onVisible = () => {
@@ -127,6 +130,7 @@ function Shell() {
           <Route path="/categories" element={<Categories />} />
           <Route path="/analyse" element={<Analyse />} />
           <Route path="/analyse-ia" element={<AnalyseIA />} />
+          <Route path="/finances" element={<Finances />} />
         </Routes>
       </main>
 

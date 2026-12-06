@@ -37,6 +37,8 @@ export interface Profile {
   assistantNickname?: string;
   /** Assistant : mots appris des corrections de l'utilisateur, par motif normalisé : sens, et espace avec son sens. */
   assistantLearned?: { senses: Record<string, 'depense' | 'entree'>; spaces?: Record<string, LearnedSpace> };
+  /** Finances : récurrences, objectifs d'épargne, plan de dette, soldes réels des portefeuilles (synchronisé). */
+  finance?: import('./lib/finance').FinanceSettings;
   /** Envoi complet fait pour cet appareil (voir lib/sync/fullUpload.ts). */
   fullUploadDone?: boolean;
   /** Jour (AAAA-MM-JJ, heure locale) de la dernière envoi complet automatique. Local seulement. */
@@ -239,6 +241,13 @@ export interface AlertState {
 }
 
 /** Message de la conversation avec l'assistant (historique copiable et écoutable). */
+/** Photo de reçu rattachée à une opération (id = identifiant de l'opération). Locale. */
+export interface ReceiptPhoto {
+  id: string;
+  blob: Blob;
+  createdAt: string;
+}
+
 export interface AssistantMessage {
   seq?: number;
   /** Identifiant stable, commun à tous les appareils du compte (absent sur les messages antérieurs à la version 4). */
@@ -266,6 +275,7 @@ export class MyLittleWalletDB extends Dexie {
   mashiaCharges!: EntityTable<MashiaCharge, 'id'>;
   mashiaWithdrawals!: EntityTable<MashiaWithdrawal, 'id'>;
   assistantMessages!: EntityTable<AssistantMessage, 'seq'>;
+  receipts!: EntityTable<ReceiptPhoto, 'id'>;
 
   constructor(name = 'mylittlewallet') {
     super(name);
@@ -314,6 +324,8 @@ export class MyLittleWalletDB extends Dexie {
             if (!message.uid) message.uid = crypto.randomUUID();
           });
       });
+    // Photos de reçus : gardées sur l'appareil seulement (trop lourdes pour la synchro).
+    this.version(5).stores({ receipts: 'id' });
   }
 }
 

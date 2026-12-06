@@ -82,6 +82,9 @@ export function ExpenseForm({
   const [location, setLocation] = useState<TransactionLocation | undefined>(undefined);
   const [locating, setLocating] = useState(false);
   const [geoMessage, setGeoMessage] = useState('');
+  // Photo de reçu choisie (enregistrée sur l'appareil avec l'opération).
+  const [receipt, setReceipt] = useState<File | null>(null);
+  const savedReceipt = useLiveQuery(() => (transaction ? db.receipts.get(transaction.id) : undefined), [transaction?.id]);
   const stored = useLiveQuery(() => (transaction ? db.transactions.get(transaction.id) : undefined), [transaction?.id], undefined);
   const storedLocation: TransactionLocation | undefined =
     stored?.lat !== undefined && stored?.lon !== undefined
@@ -186,6 +189,7 @@ export function ExpenseForm({
           quantity: quantity > 0 ? quantity : undefined,
           unit: quantity > 0 ? unit : undefined,
         });
+        if (receipt) await db.receipts.put({ id: transaction.id, blob: receipt, createdAt: new Date().toISOString() });
         toast.show({ message: 'Modifications enregistrées' });
         onDone();
         return;
@@ -202,6 +206,10 @@ export function ExpenseForm({
         quantity: quantity > 0 ? quantity : undefined,
         unit: quantity > 0 ? unit : undefined,
       });
+      if (receipt) {
+        await db.receipts.put({ id, blob: receipt, createdAt: new Date().toISOString() });
+        setReceipt(null);
+      }
       // Sans position captée ici : localisation automatique si l'utilisateur l'a acceptée, en arrière-plan.
       if (!location) void locateIfConsented(id);
       if (space === 'personnel' && motif.trim()) await learnFromChoice(motif, effectiveCategory, suggestion.items[0]);
@@ -386,6 +394,16 @@ export function ExpenseForm({
       </div>
 
       <div className="field">
+        <span>Photo du reçu</span>
+        <label className="chip file-chip">
+          {receipt ? `Reçu : ${receipt.name}` : savedReceipt ? 'Remplacer la photo du reçu' : 'Ajouter une photo du reçu'}
+          <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => setReceipt(e.target.files?.[0] ?? null)} />
+        </label>
+        {savedReceipt && !receipt && <ReceiptPreview blob={savedReceipt.blob} />}
+        <p className="muted small">La photo reste sur ce téléphone seulement (pas dans la copie en ligne).</p>
+      </div>
+
+      <div className="field">
         <span>Position de l’opération</span>
         <div className="chips">
           <button type="button" className="chip" disabled={locating} onClick={() => void locateNow()}>
@@ -426,4 +444,15 @@ export function ExpenseForm({
       </div>
     </div>
   );
+}
+
+// Aperçu d'un reçu enregistré : adresse temporaire libérée à la fermeture.
+function ReceiptPreview({ blob }: { blob: Blob }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const next = URL.createObjectURL(blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [blob]);
+  return url ? <img className="receipt-preview" src={url} alt="Reçu de l’opération" /> : null;
 }
