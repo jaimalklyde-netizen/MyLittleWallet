@@ -53,6 +53,10 @@ def validate_assist(obj: Any) -> dict[str, Any]:
         if answer is None:
             raise ValueError("answer")
         return {"kind": kind, "answer": answer}
+    # « unknown » accompagné d'une réponse : la réponse est gardée (le modèle hésite souvent sur le type).
+    answer = _clean_text(obj.get("answer"), 600) if obj.get("answer") else None
+    if answer:
+        return {"kind": "answer", "answer": answer}
     return {"kind": "unknown"}
 
 

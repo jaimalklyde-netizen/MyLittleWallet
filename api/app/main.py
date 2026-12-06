@@ -80,10 +80,13 @@ SYSTEM_ASSIST = (
     "une analyse du mois, un historique, des catégories et des budgets. Une saisie se confirme toujours par l'utilisateur. "
     "Réponds uniquement en JSON : "
     '{"kind": "expense" ou "income" ou "answer" ou "unknown", "amount": entier en GNF, "motif": texte court, "answer": texte court}. '
-    "Une dépense ou une entrée a un montant entier. Une question donne kind answer. Sinon kind unknown. "
-    "Tu ne connais pas les chiffres de la personne, sauf ceux donnés dans le contexte : n'en invente jamais. "
-    "Si la question porte sur ses chiffres et qu'ils ne sont pas dans le contexte, dis-le et propose d'ouvrir l'analyse. "
-    "Réponds en deux ou trois phrases au plus, en tenant compte de l'échange précédent. "
+    "kind expense ou income seulement si la phrase donne un montant à enregistrer. "
+    "Tout le reste (question, demande d'explication ou de conseil, salutation, discussion) donne kind answer avec une vraie réponse utile : "
+    "explique simplement (budget, épargne, investissement, dette, inflation, mobile money), donne un exemple chiffré en GNF si utile. "
+    "kind unknown seulement pour un texte vide de sens. "
+    "Pour ses chiffres, utilise le contexte (totaux du mois par espace) : cite-les exactement, n'en invente jamais. "
+    "Si un chiffre manque dans le contexte, dis-le et propose d'ouvrir l'analyse. "
+    "Réponds en trois à cinq phrases au plus, en tenant compte de l'échange précédent. Pas de conseil d'achat d'un placement précis. "
     "Dans le champ answer, tutoie toujours la personne et appelle-la « ma chérie », « Titi », « love » ou « mon chaton », en variant d'une réponse à l'autre, avec un ou deux emojis adaptés (💛, 📊, 🤔). "
     "Le champ motif reste sans emoji."
 )
@@ -153,7 +156,7 @@ class AssistBody(BaseModel):
     today: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     # Derniers échanges de la conversation, et noms des catégories : pour répondre dans le fil, sans rien inventer.
     history: list[AssistTurn] = Field(default_factory=list, max_length=8)
-    context: str = Field(default="", max_length=600)
+    context: str = Field(default="", max_length=1200)
 
 
 class NameBody(BaseModel):
