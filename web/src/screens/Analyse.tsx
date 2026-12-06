@@ -19,6 +19,7 @@ import { previousMonth, recommendations } from '../lib/optimize';
 import { activeTransactions, inMonth, sumByType } from '../lib/stats';
 import { BarChart, LineChart, ValueTable } from '../ui/Charts';
 import { Icon } from '../ui/Icon';
+import { computeWealth, detectRecurring } from '../lib/wealth';
 
 function daysIn(month: string): number {
   const [year, value] = month.split('-').map(Number);
@@ -73,6 +74,8 @@ export function Analyse() {
         ‹ Accueil
       </Link>
       <h1 className="title">Analyse</h1>
+
+      <WealthCard transactions={all} />
 
       {plan && (
         <section className="card" aria-labelledby="plan-title">
@@ -215,5 +218,35 @@ export function Analyse() {
         />
       </section>
     </>
+  );
+}
+
+// Patrimoine net (épargne + placements - dettes) et dépenses qui reviennent chaque mois.
+function WealthCard({ transactions }: { transactions: Parameters<typeof computeWealth>[0] }) {
+  const wealth = computeWealth(transactions);
+  const recurring = detectRecurring(transactions).slice(0, 5);
+  return (
+    <section className="card" aria-labelledby="wealth-title">
+      <h2 id="wealth-title" className="section-title">
+        Patrimoine
+      </h2>
+      <p className="stat num">{formatGNF(wealth.net)}</p>
+      <p className="muted small">
+        Épargne {formatGNF(wealth.savings)} · Placements {formatGNF(wealth.investments)} · Dettes {formatGNF(wealth.debt)}
+      </p>
+      {recurring.length > 0 && (
+        <>
+          <h3 className="section-title">Dépenses qui reviennent chaque mois</h3>
+          <ul className="plain-list">
+            {recurring.map((item) => (
+              <li key={item.motif}>
+                {item.motif} : environ {formatGNF(item.typical)} par mois ({item.months} mois)
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">Vérifie qu’elles te servent encore : un abonnement oublié coûte chaque mois.</p>
+        </>
+      )}
+    </section>
   );
 }

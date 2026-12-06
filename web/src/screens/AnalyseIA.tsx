@@ -100,6 +100,9 @@ export function AnalyseIA() {
 
       {outcome !== null && outcome.status === 'ok' && <Report report={outcome.value} accountEmail={profile?.accountEmail} onRefresh={() => void run()} />}
 
+      <p className="muted small">
+        Ces conseils sont calculés à partir de tes seules saisies. Ce n’est pas un conseil financier personnalisé ni réglementé.
+      </p>
     </>
   );
 }

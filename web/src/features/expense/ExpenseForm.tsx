@@ -161,7 +161,8 @@ export function ExpenseForm({
       const found = await getPosition();
       if (transaction) await setTransactionLocation(transaction.id, found);
       else setLocation(found);
-      setGeoMessage(`Position enregistrée, précision environ ${found.accuracy} m.`);
+      // Succès : la ligne « Position enregistrée » s'affiche déjà sous le bouton ; pas de second message.
+      setGeoMessage('');
     } catch (error) {
       setGeoMessage(GEO_MESSAGES[error instanceof GeoError ? error.reason : 'unavailable']);
     } finally {

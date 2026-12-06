@@ -13,6 +13,8 @@ import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/e
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
+import { createBackup, parseBackup, restoreBackup } from '../lib/backup';
+import { requestSync } from '../lib/sync/engine';
 import { readThemePref, THEME_OPTIONS, writeThemePref, type ThemePref } from '../theme';
 
 export function Settings() {
@@ -243,6 +245,7 @@ export function Settings() {
       </section>
 
       <OnlineCopyCard />
+      <BackupCard />
 
       <section className="card list" aria-label="Gestion des données">
         <Link to="/categories" className="row row-button">
@@ -421,6 +424,55 @@ function OnlineCopyCard() {
             : 'Aucun élément en attente d’envoi au serveur.'}
       </p>
       <p className="muted small">Envoi automatique : une fois par jour, dès qu’il y a une connexion.</p>
+    </section>
+  );
+}
+
+// Sauvegarde dans un fichier (à garder hors du téléphone) et restauration : rien n'est effacé à la restauration.
+function BackupCard() {
+  const [status, setStatus] = useState('');
+
+  async function download() {
+    const backup = await createBackup();
+    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mylittlewallet-${backup.exportedAt.slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setStatus('Sauvegarde téléchargée. Garde-la hors du téléphone (Drive, mail).');
+  }
+
+  async function restore(file: File | undefined) {
+    if (!file) return;
+    try {
+      const changed = await restoreBackup(parseBackup(await file.text()));
+      void requestSync();
+      setStatus(changed > 0 ? `${changed} élément(s) restauré(s).` : 'Rien à restaurer : tout est déjà à jour.');
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Restauration impossible.');
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="backup-title">
+      <h2 id="backup-title" className="section-title">
+        Sauvegarde
+      </h2>
+      <p className="muted">Un fichier avec toutes tes données. La restauration ajoute ce qui manque, sans rien effacer.</p>
+      <button type="button" className="btn-secondary" onClick={() => void download()}>
+        Télécharger une sauvegarde
+      </button>
+      <label className="btn-secondary file-button">
+        Restaurer une sauvegarde
+        <input type="file" accept="application/json,.json" hidden onChange={(e) => void restore(e.target.files?.[0])} />
+      </label>
+      {status && (
+        <p className="muted small" role="status">
+          {status}
+        </p>
+      )}
     </section>
   );
 }

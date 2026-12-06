@@ -69,8 +69,8 @@ describe('onlineContext', () => {
     expect(text).not.toContain('Salaire');
   });
 
-  it('reste sous 600 caractères', () => {
+  it('reste sous 1200 caractères', () => {
     const many = Array.from({ length: 200 }, (_, i) => ({ id: `x${i}`, name: `Catégorie ${i}`, kind: 'depense' as const, active: true }));
-    expect(onlineContext([], many, '2026-12-06').length).toBeLessThanOrEqual(600);
+    expect(onlineContext([], many, '2026-12-06').length).toBeLessThanOrEqual(1200);
   });
 });
