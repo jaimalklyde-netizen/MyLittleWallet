@@ -6,7 +6,7 @@ import { App } from './App';
 import { applyTheme, readThemePref, watchSystemTheme } from './theme';
 import { seedIfEmpty } from './seed';
 import { requestPersistentStorage } from './persist';
-import { startMonitoring } from './lib/monitoring';
+import { Sentry, startMonitoring } from './lib/monitoring';
 
 startMonitoring();
 
@@ -16,7 +16,12 @@ registerSW({ immediate: true });
 void requestPersistentStorage();
 void seedIfEmpty().catch((err: unknown) => console.error('Initialisation des données', err));
 
-createRoot(document.getElementById('root')!).render(
+// React 19 : les erreurs de rendu remontent à Sentry (sans effet tant que le DSN n'est pas défini).
+createRoot(document.getElementById('root')!, {
+  onUncaughtError: Sentry.reactErrorHandler(),
+  onCaughtError: Sentry.reactErrorHandler(),
+  onRecoverableError: Sentry.reactErrorHandler(),
+}).render(
   <StrictMode>
     <App />
   </StrictMode>,
