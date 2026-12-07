@@ -8,6 +8,7 @@ import { alertMessage, effectiveBudgets, GLOBAL_BUDGET_ID, monthSpend } from '..
 import { spaceParam } from '../lib/spaces';
 import { displayName, localPartOf } from '../lib/profileName';
 import { nameOnline } from '../lib/ai';
+import { upcoming } from '../lib/finance';
 import { activeTransactions, inMonth, spendingByCategory, spendingByWeekday, sumByType, WEEKDAY_LABELS } from '../lib/stats';
 import { SpaceDetail } from '../features/spaces/SpaceDetail';
 import { SpacePager } from '../features/spaces/SpacePager';
@@ -170,6 +171,22 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
       <h1 className="title">{name ? `Bonjour, ${name}` : 'Bonjour'}</h1>
 
       <MissingSetupReminder items={setupItems} />
+
+      {upcoming(profile?.finance?.recurring ?? [], localDate()).length > 0 && (
+        <section className="card" aria-labelledby="echeance-title">
+          <h2 id="echeance-title" className="section-title">
+            Échéances à venir
+          </h2>
+          <ul className="plain-list">
+            {upcoming(profile?.finance?.recurring ?? [], localDate()).map((u) => (
+              <li key={`${u.recurrence.id}-${u.date}`}>
+                ⏰ {u.recurrence.motif} · {formatGNF(u.recurrence.amount)} le {u.date.slice(8)}/{u.date.slice(5, 7)}
+              </li>
+            ))}
+          </ul>
+          <Link to="/finances">Gérer les opérations récurrentes ›</Link>
+        </section>
+      )}
 
       <SpacePager active={space} transactions={all} onSelect={selectSpace} />
       <SyncPill />
