@@ -2211,3 +2211,59 @@ a.row-button:active {
   gap: 6px;
   margin-top: 6px;
 }
+
+/* Fenêtres d'entrée (installation, notifications) : centrées, texte lisible, démonstration pas à pas. */
+.entry-prompt {
+  gap: 12px;
+}
+
+.entry-prompt p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.install-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  transition: background-color 300ms ease, scale 300ms ease;
+}
+
+.install-steps li.is-active {
+  background: color-mix(in srgb, var(--accent, #2f7d5b) 18%, transparent);
+  scale: 1.02;
+}
+
+.install-step-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent, #2f7d5b);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.inline-icon {
+  vertical-align: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .install-steps li {
+    transition: none;
+  }
+}

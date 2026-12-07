@@ -440,7 +440,8 @@ function BackupCard() {
     link.href = url;
     link.download = `mylittlewallet-${backup.exportedAt.slice(0, 10)}.json`;
     link.click();
-    URL.revokeObjectURL(url);
+    // Révoquer tout de suite peut annuler le téléchargement sur un appareil lent.
+    setTimeout(() => URL.revokeObjectURL(url), 1_000);
     setStatus('Sauvegarde téléchargée. Garde-la hors du téléphone (Drive, mail).');
   }
 

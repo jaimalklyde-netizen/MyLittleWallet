@@ -3,6 +3,7 @@
 - Push : envoyé à chaque appareil abonné du compte.
 - Email : envoyé tout de suite (un rappel qui attend l'ouverture de l'app n'atteint jamais celui qui ne l'ouvre pas).
 - Échéances : la veille d'une opération récurrente (réglages synchronisés), push et email, une fois par jour.
+- Profil à compléter (budget mensuel ou seuil d'alerte manquant) : push et email, une fois par semaine.
 - Un compte créé depuis moins de 24 heures n'est pas relancé.
 Déclenché par une tâche planifiée (POST /v1/cron/reminders, secret partagé).
 """
@@ -21,7 +22,7 @@ from .auth import budget_key
 from .config import Settings
 from .db import EmailJob, MashiaCopy, ProfileCopy, PushSubscription, TransactionCopy, User
 from .email_jobs import enqueue
-from .mail import render_due, render_reminder
+from .mail import render_due, render_profile, render_reminder
 
 REMINDER_AFTER = timedelta(hours=24)
 PUSH_PAYLOAD = {
@@ -130,6 +131,45 @@ async def run_due_reminders(session: Session, now: datetime, send_push: PushSend
             if 200 <= status < 300:
                 stats["push"] += 1
         subject, html = render_due(items, tomorrow.isoformat())
+        enqueue(session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
+                receipt_number=None, now=now, user_id=user.id)
+        stats["email"] += 1
+    session.flush()
+    return stats
+
+
+def missing_profile_items(payload: dict[str, Any]) -> list[str]:
+    """Réglages utiles encore absents du profil synchronisé."""
+    missing: list[str] = []
+    budget = payload.get("monthlyBudget")
+    if not isinstance(budget, (int, float)) or budget <= 0:
+        missing.append("Budget mensuel")
+    if payload.get("alertPercent") is None:
+        missing.append("Seuil d'alerte des dépenses")
+    return missing
+
+
+async def run_profile_reminders(session: Session, now: datetime, send_push: PushSender) -> dict[str, int]:
+    """Rappel hebdomadaire pour compléter le profil. Le job email de la semaine sert de marque (un seul envoi)."""
+    year, week, _ = now.isocalendar()
+    stats = {"comptes": 0, "push": 0, "email": 0}
+    for profile in session.scalars(select(ProfileCopy)).all():
+        missing = missing_profile_items(profile.payload or {})
+        if not missing:
+            continue
+        user = session.get(User, profile.user_id)
+        if user is None or now - user.created_at < REMINDER_AFTER:
+            continue
+        job_id = budget_key(user.id, f"profile:{year}-W{week:02d}")
+        if session.get(EmailJob, job_id) is not None:
+            continue
+        stats["comptes"] += 1
+        payload = {"title": "Complète ton profil", "body": "À régler : " + ", ".join(missing) + ".", "tag": "rappel-profil"}
+        for row in session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all():
+            status = await send_push({"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}, payload)
+            if 200 <= status < 300:
+                stats["push"] += 1
+        subject, html = render_profile(missing)
         enqueue(session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
                 receipt_number=None, now=now, user_id=user.id)
         stats["email"] += 1

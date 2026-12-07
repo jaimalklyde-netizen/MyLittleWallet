@@ -156,6 +156,18 @@ def render_due(items: list[tuple[str, int]], day: str) -> tuple[str, str]:
     return subject, body
 
 
+def render_profile(missing: list[str]) -> tuple[str, str]:
+    """Rappel hebdomadaire : réglages du profil à compléter."""
+    subject = "Rappel : complète ton profil MyLittleWallet"
+    body = _page(
+        "Profil à compléter",
+        [(item, "à régler") for item in missing],
+        "Rappel envoyé au plus une fois par semaine, tant que le profil n'est pas complet.",
+        intro="Quelques réglages manquent pour que l'application t'alerte au bon moment. Ouvre-la, puis Réglages.",
+    )
+    return subject, body
+
+
 def render_document(*, title: str, message: str, filename: str) -> str:
     """Corps d'un email qui joint un document (PDF). Le texte libre est échappé ; le document est en pièce jointe."""
     text = message.strip()
