@@ -13,7 +13,7 @@ import { GuidedTour } from './features/tour/GuidedTour';
 import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
 import { alertMessage } from './lib/budgets';
-import { sendAlertPush } from './lib/push';
+import { refreshPush, sendAlertPush } from './lib/push';
 import { notify } from './lib/notify';
 import { Icon, type IconName } from './ui/Icon';
 import { Sheet } from './ui/Sheet';
@@ -81,6 +81,7 @@ function Shell() {
     // Opérations récurrentes échues créées d'abord (identifiant stable : pas de doublon entre appareils).
     const resync = () => void applyRecurring().then(() => syncDailyIfDue()).then(() => requestSync());
     void enqueueLegacyTransactions().then(() => uploadOnce()).then(resync);
+    void refreshPush();
     const onOnline = resync;
     const onVisible = () => {
       if (document.visibilityState === 'visible') resync();

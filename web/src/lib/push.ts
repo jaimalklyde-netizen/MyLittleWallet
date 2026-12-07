@@ -54,6 +54,34 @@ export async function enablePush(): Promise<PushResult> {
   }
 }
 
+// Le navigateur exige un geste de l'utilisateur pour afficher la demande d'autorisation :
+// tant qu'elle n'a pas été posée, l'accueil propose un bouton (sauf si l'utilisateur a choisi « Plus tard »).
+const PUSH_LATER_KEY = 'mlw-push-later';
+
+export function pushPromptNeeded(): boolean {
+  if (!pushSupported() || !pushConfigured()) return false;
+  if (Notification.permission !== 'default') return false;
+  try {
+    return localStorage.getItem(PUSH_LATER_KEY) === null;
+  } catch {
+    return true;
+  }
+}
+
+export function postponePushPrompt(): void {
+  try {
+    localStorage.setItem(PUSH_LATER_KEY, new Date().toISOString());
+  } catch {
+    // Stockage indisponible : la carte reviendra au prochain lancement.
+  }
+}
+
+// Au démarrage : si l'autorisation est déjà accordée, l'abonnement est (ré)enregistré sans rien demander.
+export async function refreshPush(): Promise<void> {
+  if (!pushSupported() || !pushConfigured() || Notification.permission !== 'granted') return;
+  await enablePush();
+}
+
 // Envoie une alerte au serveur, qui la transmet aux abonnements de l'appareil. Silencieux en cas d'échec.
 export async function sendAlertPush(title: string, body: string, tag: string): Promise<void> {
   const profile = await db.profile.get('me');
