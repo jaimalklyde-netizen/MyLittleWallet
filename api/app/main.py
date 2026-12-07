@@ -52,7 +52,7 @@ from .db import AuthSession, BudgetCopy, Device, EmailJob, MashiaCopy, OtpCode, 
 from .email_jobs import process_due, release_held
 from .mail import EmailError, format_gnf, is_valid_address, render_document, render_otp, safe_filename, send_brevo
 from .push import send_web_push
-from .reminders import run_reminders
+from .reminders import run_due_reminders, run_reminders
 from .security import RateLimiter, hash_token, is_valid_token_format
 from .mirror import SheetsMirror, tabs_from_pull
 from .sync import apply_events, pull_rows, save_profile
@@ -284,6 +284,7 @@ def create_app(
     async def _run_reminders() -> None:
         with session_factory() as session:
             await run_reminders(session, client, settings, _utcnow(), send_push_now)
+            await run_due_reminders(session, _utcnow(), send_push_now)
             session.commit()
 
     @asynccontextmanager
@@ -751,6 +752,7 @@ def create_app(
         now = _utcnow()
         with request.app.state.session_factory() as session:
             stats = await run_reminders(session, client, cfg, now, push_sender)
+            stats["echeances"] = (await run_due_reminders(session, now, push_sender))["comptes"]
             stats["envoyes"] = await process_due(session, client, cfg, now)  # les emails prêts partent tout de suite
             session.commit()
         return stats

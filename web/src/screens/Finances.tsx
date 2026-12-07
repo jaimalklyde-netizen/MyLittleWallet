@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type OperationSpace } from '../db';
+import { db, type OperationSpace, type Transaction } from '../db';
 import { formatGNF, localDate } from '../format';
-import { debtPayoff, goalProgress, upcoming, walletLines, type Recurrence, type SavingsGoal } from '../lib/finance';
+import { amortization, goalProgress, upcoming, walletLines, type Recurrence, type SavingsGoal } from '../lib/finance';
 import { applyRecurring, updateFinance } from '../lib/financeStore';
 import { computeWealth } from '../lib/wealth';
+import { parseStatement, reconcile, type Reconciliation } from '../lib/statement';
+import { createTransaction } from '../lib/transactions';
 
 const SPACES: { value: OperationSpace; label: string }[] = [
   { value: 'personnel', label: 'Personnel' },
@@ -33,9 +35,10 @@ export function Finances() {
       <h1 className="title">Finances</h1>
       <RecurringCard recurring={finance.recurring ?? []} modes={profile?.paymentModes ?? []} today={today} />
       <GoalsCard goals={finance.goals ?? []} savings={wealth.savings} today={today} />
-      <DebtCard debt={wealth.debt} monthly={finance.debtMonthly} today={today} />
+      <DebtCard debt={wealth.debt} monthly={finance.debtMonthly} rate={finance.debtRate} today={today} />
       <WalletsCard
         lines={walletLines(transactions, profile?.paymentModes ?? [], finance.walletChecks)}
+        transactions={transactions}
         today={today}
       />
     </>
@@ -229,9 +232,12 @@ function GoalsCard({ goals, savings, today }: { goals: SavingsGoal[]; savings: n
   );
 }
 
-function DebtCard({ debt, monthly, today }: { debt: number; monthly?: number; today: string }) {
+function DebtCard({ debt, monthly, rate, today }: { debt: number; monthly?: number; rate?: number; today: string }) {
   const [value, setValue] = useState(monthly ? String(monthly) : '');
-  const plan = debtPayoff(debt, monthly ?? 0, today);
+  const [rateText, setRateText] = useState(rate ? String(rate) : '');
+  const [showAll, setShowAll] = useState(false);
+  const plan = amortization(debt, monthly ?? 0, rate ?? 0, today);
+  const rows = plan ? (showAll ? plan.rows : plan.rows.slice(0, 6)) : [];
   return (
     <section className="card" aria-labelledby="debt-title">
       <h2 id="debt-title" className="section-title">
@@ -242,27 +248,71 @@ function DebtCard({ debt, monthly, today }: { debt: number; monthly?: number; to
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void updateFinance((f) => ({ ...f, debtMonthly: amountOf(value) || undefined }));
+          const parsedRate = Number(rateText.replace(',', '.'));
+          void updateFinance((f) => ({
+            ...f,
+            debtMonthly: amountOf(value) || undefined,
+            debtRate: Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : undefined,
+          }));
         }}
       >
         <label className="field">
           <span>Je rembourse chaque mois (GNF)</span>
           <input inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
+        <label className="field">
+          <span>Taux d’intérêt annuel (%, 0 si aucun)</span>
+          <input inputMode="decimal" value={rateText} onChange={(e) => setRateText(e.target.value)} placeholder="0" />
+        </label>
         <button type="submit" className="btn-secondary">
-          Calculer
+          Calculer l’échéancier
         </button>
       </form>
+      {debt > 0 && (monthly ?? 0) > 0 && !plan && (
+        <p className="tip-line">⚠️ Cette mensualité ne couvre pas les intérêts : la dette ne baisserait jamais. Augmente-la.</p>
+      )}
       {plan && (
-        <p className="tip-line">
-          Fin du remboursement : {plan.endMonth.slice(5)}/{plan.endMonth.slice(0, 4)}, dans {plan.months} mois.
-        </p>
+        <>
+          <p className="tip-line">
+            Fin : {plan.rows.at(-1)!.month.slice(5)}/{plan.rows.at(-1)!.month.slice(0, 4)}, dans {plan.rows.length} mois · intérêts totaux{' '}
+            {formatGNF(plan.totalInterest)}.
+          </p>
+          <div className="table-scroll">
+            <table className="value-table">
+              <thead>
+                <tr>
+                  <th scope="col">Mois</th>
+                  <th scope="col">Versé</th>
+                  <th scope="col">Intérêts</th>
+                  <th scope="col">Reste</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.month}>
+                    <td>
+                      {r.month.slice(5)}/{r.month.slice(2, 4)}
+                    </td>
+                    <td className="num">{formatGNF(r.payment)}</td>
+                    <td className="num">{formatGNF(r.interest)}</td>
+                    <td className="num">{formatGNF(r.remaining)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {plan.rows.length > 6 && (
+            <button type="button" className="link-button small" onClick={() => setShowAll(!showAll)}>
+              {showAll ? 'Réduire' : `Voir les ${plan.rows.length} mois`}
+            </button>
+          )}
+        </>
       )}
     </section>
   );
 }
 
-function WalletsCard({ lines, today }: { lines: ReturnType<typeof walletLines>; today: string }) {
+function WalletsCard({ lines, transactions, today }: { lines: ReturnType<typeof walletLines>; transactions: Transaction[]; today: string }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   if (lines.length === 0) {
     return (
@@ -310,9 +360,95 @@ function WalletsCard({ lines, today }: { lines: ReturnType<typeof walletLines>; 
                 Vérifier
               </button>
             </form>
+            <StatementImport mode={line.mode} transactions={transactions} />
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+// Relevé CSV d'un portefeuille : rapprochement avec les opérations, et ajout des lignes oubliées.
+function StatementImport({ mode, transactions }: { mode: string; transactions: Transaction[] }) {
+  const [result, setResult] = useState<Reconciliation | null>(null);
+  const [error, setError] = useState('');
+  const [added, setAdded] = useState(0);
+
+  async function read(file: File | undefined) {
+    if (!file) return;
+    setError('');
+    setAdded(0);
+    try {
+      setResult(reconcile(parseStatement(await file.text()), transactions, mode));
+    } catch (e) {
+      setResult(null);
+      setError(e instanceof Error ? e.message : 'Relevé illisible.');
+    }
+  }
+
+  async function addMissing() {
+    if (!result) return;
+    for (const row of result.missingInApp) {
+      await createTransaction({
+        type: row.amount > 0 ? 'entree' : 'depense',
+        amount: Math.abs(row.amount),
+        motif: row.label || 'Opération du relevé',
+        date: row.date,
+        paymentMode: mode,
+        note: 'Ajouté depuis le relevé',
+      });
+    }
+    setAdded(result.missingInApp.length);
+    setResult({ ...result, matched: result.matched + result.missingInApp.length, missingInApp: [] });
+  }
+
+  return (
+    <div className="statement">
+      <label className="chip file-chip">
+        Importer un relevé (CSV)
+        <input type="file" accept=".csv,text/csv,text/plain" hidden onChange={(e) => void read(e.target.files?.[0])} />
+      </label>
+      {error && (
+        <p className="tip-line" role="alert">
+          {error}
+        </p>
+      )}
+      {added > 0 && <p className="muted small">{added} opération(s) ajoutée(s) depuis le relevé ✅</p>}
+      {result && (
+        <div role="status">
+          <p className="muted small">{result.matched} ligne(s) du relevé retrouvée(s) dans l’app.</p>
+          {result.missingInApp.length > 0 && (
+            <>
+              <p className="small">Dans le relevé mais pas dans l’app :</p>
+              <ul className="plain-list small">
+                {result.missingInApp.map((row, i) => (
+                  <li key={`${row.date}-${i}`}>
+                    {row.date.slice(8)}/{row.date.slice(5, 7)} · {row.label || 'sans libellé'} · {formatGNF(row.amount)}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="btn-secondary" onClick={() => void addMissing()}>
+                Ajouter ces {result.missingInApp.length} opération(s)
+              </button>
+            </>
+          )}
+          {result.missingInStatement.length > 0 && (
+            <>
+              <p className="small">Dans l’app mais pas dans le relevé (vérifie le portefeuille ou un doublon) :</p>
+              <ul className="plain-list small">
+                {result.missingInStatement.map((t) => (
+                  <li key={t.id}>
+                    {t.date.slice(8)}/{t.date.slice(5, 7)} · {t.motif} · {formatGNF(t.type === 'entree' ? t.amount : -t.amount)}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {result.missingInApp.length === 0 && result.missingInStatement.length === 0 && (
+            <p className="muted small">Tout correspond ✅</p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

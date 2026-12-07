@@ -4,7 +4,7 @@
 
 import type { AssistantMessage, Budget, Category, Transaction } from '../../db';
 import type { AssistTurn } from '../ai';
-import { debtPayoff, goalProgress, upcoming, walletLines, type FinanceSettings } from '../finance';
+import { amortization, goalProgress, upcoming, walletLines, type FinanceSettings } from '../finance';
 import { computeWealth } from '../wealth';
 
 const HISTORY_TURNS = 6;
@@ -91,11 +91,15 @@ export function assistantFacts(input: FactsInput): string {
   }
 
   if (wealth.debt > 0) {
-    const payoff = debtPayoff(wealth.debt, input.finance.debtMonthly ?? 0, today);
+    const monthly = input.finance.debtMonthly ?? 0;
+    const rate = input.finance.debtRate ?? 0;
+    const plan = amortization(wealth.debt, monthly, rate, today);
     lines.push(
-      payoff
-        ? `Dette : mensualité prévue ${input.finance.debtMonthly} GNF, fin dans ${payoff.months} mois.`
-        : 'Dette : pas de mensualité prévue (le plan de remboursement est dans l’écran Finances).',
+      plan
+        ? `Dette : mensualité ${monthly} GNF, taux ${rate} % par an, fin dans ${plan.rows.length} mois, intérêts totaux ${plan.totalInterest} GNF.`
+        : monthly > 0
+          ? `Dette : la mensualité de ${monthly} GNF ne couvre pas les intérêts (taux ${rate} %).`
+          : 'Dette : pas de mensualité prévue (l’échéancier est dans l’écran Finances).',
     );
   }
 

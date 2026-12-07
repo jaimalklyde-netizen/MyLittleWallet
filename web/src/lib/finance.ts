@@ -30,6 +30,8 @@ export interface FinanceSettings {
   goals?: SavingsGoal[];
   /** Montant remboursé chaque mois sur les dettes (plan de remboursement). */
   debtMonthly?: number;
+  /** Taux d'intérêt annuel de la dette, en pourcentage (0 si sans intérêts). */
+  debtRate?: number;
   /** Solde réel déclaré par portefeuille (mode de paiement), pour le rapprochement. */
   walletChecks?: Record<string, { real: number; at: string }>;
 }
@@ -138,4 +140,36 @@ export function walletLines(transactions: Transaction[], modes: string[], checks
     const check = checks[mode];
     return check ? { mode, computed, real: check.real, gap: check.real - computed, checkedAt: check.at } : { mode, computed };
   });
+}
+
+export interface AmortizationRow {
+  month: string;
+  payment: number;
+  interest: number;
+  principal: number;
+  remaining: number;
+}
+
+/**
+ * Échéancier mois par mois : intérêts au taux annuel / 12 sur le reste dû, le reste de la mensualité rembourse le capital.
+ * Renvoie null si la mensualité ne couvre pas les intérêts (la dette ne baisserait jamais). 600 mois au plus.
+ */
+export function amortization(debt: number, monthly: number, annualRate: number, today: string): { rows: AmortizationRow[]; totalInterest: number } | null {
+  if (debt <= 0 || monthly <= 0) return null;
+  const rate = Math.max(0, annualRate) / 100 / 12;
+  if (debt * rate >= monthly) return null;
+  const rows: AmortizationRow[] = [];
+  let remaining = debt;
+  let month = today.slice(0, 7);
+  let totalInterest = 0;
+  while (remaining > 0 && rows.length < 600) {
+    month = nextMonth(month);
+    const interest = Math.round(remaining * rate);
+    const payment = Math.min(monthly, remaining + interest);
+    const principal = payment - interest;
+    remaining = Math.max(0, remaining - principal);
+    totalInterest += interest;
+    rows.push({ month, payment, interest, principal, remaining });
+  }
+  return { rows, totalInterest };
 }

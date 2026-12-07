@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { tx } from '../test/fixtures';
-import { debtPayoff, dueOccurrences, goalProgress, occurrenceId, upcoming, walletLines, type Recurrence } from './finance';
+import { amortization, debtPayoff, dueOccurrences, goalProgress, occurrenceId, upcoming, walletLines, type Recurrence } from './finance';
 
 const loyer: Recurrence = { id: 'r1', type: 'depense', amount: 500_000, motif: 'loyer', space: 'personnel', day: 5, from: '2026-10', active: true };
 
@@ -43,5 +43,25 @@ describe('portefeuilles', () => {
     );
     expect(lines[0]).toMatchObject({ computed: 70_000, real: 65_000, gap: -5_000 });
     expect(lines[1]).toEqual({ mode: 'Espèces', computed: 0 });
+  });
+});
+
+describe('échéancier de dette', () => {
+  it('sans intérêts, rembourse le capital jusqu’à zéro', () => {
+    const plan = amortization(1_000_000, 300_000, 0, '2026-12-06')!;
+    expect(plan.rows.map((r) => r.remaining)).toEqual([700_000, 400_000, 100_000, 0]);
+    expect(plan.rows[3]).toMatchObject({ month: '2027-04', payment: 100_000 });
+    expect(plan.totalInterest).toBe(0);
+  });
+
+  it('avec intérêts, compte les intérêts et finit plus tard', () => {
+    const plan = amortization(1_000_000, 300_000, 12, '2026-12-06')!;
+    expect(plan.rows[0]).toMatchObject({ interest: 10_000, principal: 290_000, remaining: 710_000 });
+    expect(plan.totalInterest).toBeGreaterThan(0);
+    expect(plan.rows.at(-1)!.remaining).toBe(0);
+  });
+
+  it('refuse une mensualité qui ne couvre pas les intérêts', () => {
+    expect(amortization(10_000_000, 50_000, 12, '2026-12-06')).toBeNull();
   });
 });

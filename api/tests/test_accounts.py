@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import select
 
 from app.auth import budget_key
-from app.db import AuthSession, BudgetCopy, EmailJob, OtpCode, TransactionCopy, User
+from app.db import AuthSession, BudgetCopy, EmailJob, OtpCode, ProfileCopy, TransactionCopy, User
 from tests.conftest import Harness, build, make_settings, new_token
 
 ADMIN = "admin@example.test"
@@ -373,18 +373,12 @@ def test_reminder_needs_the_cron_secret(h: Harness) -> None:
     assert h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": "faux"}).status_code == 401
 
 
-def test_reminder_is_held_by_email_while_the_device_is_offline(h: Harness, mail: Mail) -> None:
-    token = login(h, mail, "rappel@example.test")
+def test_reminder_is_sent_even_if_the_app_was_not_opened(h: Harness, mail: Mail) -> None:
+    login(h, mail, "rappel@example.test")
     _age_user(h, "rappel@example.test", days=2)
-    assert h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()["attente"] == 1
-    with h.client.app.state.session_factory() as session:
-        held = session.scalars(select(EmailJob).where(EmailJob.kind == "reminder")).all()
-        assert [job.status for job in held] == ["held"]
-    assert reminders_to(mail, "rappel@example.test") == []  # rien n'est envoyé tant que l'appareil ne revient pas
-
-    assert h.client.get("/v1/sync/pull", headers=bearer(token)).status_code == 200  # l'appareil se reconnecte
-    with h.client.app.state.session_factory() as session:
-        assert session.scalars(select(EmailJob.status).where(EmailJob.kind == "reminder")).all() == ["queued"]
+    stats = h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()
+    assert stats["email"] == 1
+    assert len(reminders_to(mail, "rappel@example.test")) == 1
 
 
 def test_reminder_is_sent_now_when_the_device_was_seen_today(h: Harness, mail: Mail) -> None:
@@ -416,17 +410,25 @@ def test_new_accounts_are_not_reminded(h: Harness, mail: Mail) -> None:
     assert h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()["comptes"] == 0
 
 
-def test_only_the_latest_held_reminder_is_kept(h: Harness, mail: Mail) -> None:
-    login(h, mail, "attente@example.test")
-    _age_user(h, "attente@example.test", days=5)
-    h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON})
+def test_due_reminder_is_sent_the_day_before_once(h: Harness, mail: Mail) -> None:
+    login(h, mail, "echeance@example.test")
+    tomorrow = (datetime.now(UTC) + timedelta(days=1)).date()
+    if tomorrow.day > 28:
+        return  # les échéances sont limitées au 28 du mois
     with h.client.app.state.session_factory() as session:
-        user = session.scalars(select(User).where(User.email == "attente@example.test")).one()
-        user.last_reminder_at = user.last_reminder_at - timedelta(days=2)  # un jour plus tard
+        user = session.scalars(select(User).where(User.email == "echeance@example.test")).one()
+        session.add(ProfileCopy(user_id=user.id, updated_at=now_iso(), payload={"finance": {"recurring": [
+            {"id": "r1", "type": "depense", "amount": 500000, "motif": "Loyer", "space": "personnel",
+             "day": tomorrow.day, "from": "2000-01", "active": True},
+            {"id": "r2", "type": "depense", "amount": 1000, "motif": "Pause", "space": "personnel",
+             "day": tomorrow.day, "from": "2000-01", "active": False},
+        ]}}))
         session.commit()
-    h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON})
-    with h.client.app.state.session_factory() as session:
-        assert len(session.scalars(select(EmailJob).where(EmailJob.kind == "reminder", EmailJob.status == "held")).all()) == 1
+    first = h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()
+    second = h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()
+    assert first["echeances"] == 1 and second["echeances"] == 0
+    sent = [m for m in reminders_to(mail, "echeance@example.test") if "échéance" in m["subject"]]
+    assert len(sent) == 1 and "Loyer" in sent[0]["htmlContent"] and "Pause" not in sent[0]["htmlContent"]
 
 
 def test_device_registration_still_refuses_a_second_device(registered: tuple[Harness, str]) -> None:
