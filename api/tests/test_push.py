@@ -68,3 +68,36 @@ def test_rejects_non_https_endpoint(pushed: tuple[Harness, str]) -> None:
 def test_push_requires_device_token(pushed: tuple[Harness, str]) -> None:
     h, _ = pushed
     assert h.client.post("/v1/push/alert", json={"title": "a", "body": "b", "tag": "c"}).status_code == 401
+
+
+def test_pem_private_key_signs_a_push(monkeypatch) -> None:
+    """Render stocke la clé VAPID en PEM sur plusieurs lignes : elle doit être acceptée."""
+    from py_vapid import Vapid
+
+    from app import push
+
+    vapid = Vapid()
+    vapid.generate_keys()
+    pem = vapid.private_pem().decode()
+    loaded = push.load_private_key(pem)
+    assert isinstance(loaded, Vapid)
+    assert push.load_private_key(pem.replace("\n", "\n")).public_key.public_numbers() == vapid.public_key.public_numbers()
+
+    seen = {}
+
+    class Ok:
+        status_code = 201
+
+    def fake_webpush(**kwargs):
+        seen.update(kwargs)
+        return Ok()
+
+    monkeypatch.setattr(push, "webpush", fake_webpush)
+    assert push.send_web_push({"endpoint": "https://x"}, {"t": 1}, pem, "mailto:a@b.c") == 201
+    assert isinstance(seen["vapid_private_key"], Vapid)
+
+
+def test_broken_key_does_not_raise() -> None:
+    from app import push
+
+    assert push.send_web_push({"endpoint": "https://x", "keys": {"p256dh": "x", "auth": "y"}}, {}, "pas-une-cle", "mailto:a@b.c") == 0
