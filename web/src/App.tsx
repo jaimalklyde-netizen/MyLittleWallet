@@ -10,6 +10,7 @@ import { db, type OperationSpace, type Transaction } from './db';
 import { SPACES, spaceParam } from './lib/spaces';
 import { AssistantPanel } from './features/assistant/AssistantPanel';
 import { GuidedTour } from './features/tour/GuidedTour';
+import { EntryPrompts } from './features/entry/EntryPrompts';
 import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
 import { alertMessage } from './lib/budgets';
@@ -104,8 +105,14 @@ function Shell() {
   // Adresse /dev/admin (page statique qui redirige vers /#/dev/admin) ou /#/dev/admin directement.
   if (window.location.pathname.startsWith('/dev/admin') || pathname.startsWith('/dev/admin')) return <AdminDashboard />;
   if (profile === undefined) return null;
-  if (!profile.onboardingDone) return <Onboarding />;
-  if (!profile.sessionToken) return <Login />;
+  if (!profile.onboardingDone || !profile.sessionToken) {
+    return (
+      <>
+        {profile.onboardingDone ? <Login /> : <Onboarding />}
+        <EntryPrompts signedIn={false} />
+      </>
+    );
+  }
 
   return (
     <div className="app">
@@ -172,6 +179,7 @@ function Shell() {
       </Sheet>
 
       <GuidedTour />
+      <EntryPrompts signedIn />
     </div>
   );
 }

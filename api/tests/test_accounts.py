@@ -431,6 +431,25 @@ def test_due_reminder_is_sent_the_day_before_once(h: Harness, mail: Mail) -> Non
     assert len(sent) == 1 and "Loyer" in sent[0]["htmlContent"] and "Pause" not in sent[0]["htmlContent"]
 
 
+def test_profile_reminder_is_weekly_and_skips_complete_profiles(h: Harness, mail: Mail) -> None:
+    login(h, mail, "profil@example.test")
+    login(h, mail, "complet@example.test")
+    old = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=3)
+    with h.client.app.state.session_factory() as session:
+        for email, payload in (("profil@example.test", {"alertPercent": 80}),
+                               ("complet@example.test", {"monthlyBudget": 1000000, "alertPercent": 80})):
+            user = session.scalars(select(User).where(User.email == email)).one()
+            user.created_at = old
+            session.add(ProfileCopy(user_id=user.id, updated_at=now_iso(), payload=payload))
+        session.commit()
+    first = h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()
+    second = h.client.post("/v1/cron/reminders", headers={"X-Cron-Secret": CRON}).json()
+    assert first["profil"] == 1 and second["profil"] == 0
+    sent = [m for m in reminders_to(mail, "profil@example.test") if "profil" in m["subject"]]
+    assert len(sent) == 1 and "Budget mensuel" in sent[0]["htmlContent"]
+    assert not [m for m in reminders_to(mail, "complet@example.test") if "profil" in m["subject"]]
+
+
 def test_device_registration_still_refuses_a_second_device(registered: tuple[Harness, str]) -> None:
     h, _ = registered
     assert h.client.post("/v1/device/register", headers=h.auth(new_token())).status_code == 403

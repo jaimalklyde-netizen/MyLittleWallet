@@ -9,7 +9,6 @@ import { spaceParam } from '../lib/spaces';
 import { displayName, localPartOf } from '../lib/profileName';
 import { nameOnline } from '../lib/ai';
 import { upcoming } from '../lib/finance';
-import { enablePush, postponePushPrompt, pushPromptNeeded } from '../lib/push';
 import { activeTransactions, inMonth, spendingByCategory, spendingByWeekday, sumByType, WEEKDAY_LABELS } from '../lib/stats';
 import { SpaceDetail } from '../features/spaces/SpaceDetail';
 import { SpacePager } from '../features/spaces/SpacePager';
@@ -17,56 +16,6 @@ import { BarChart, DonutChart, ValueTable } from '../ui/Charts';
 import { Carousel } from '../ui/Carousel';
 import { Icon } from '../ui/Icon';
 import { SyncPill } from '../ui/SyncPill';
-
-// Notifications push : un seul appui suffit (le navigateur interdit de demander sans geste de l'utilisateur).
-function PushPrompt() {
-  const [visible, setVisible] = useState(pushPromptNeeded);
-  const [message, setMessage] = useState('');
-  if (!visible && !message) return null;
-
-  async function activate() {
-    const result = await enablePush();
-    setVisible(false);
-    setMessage(
-      result === 'ok'
-        ? 'Notifications activées : tu recevras les rappels sur ce téléphone.'
-        : result === 'denied'
-          ? 'Notifications refusées. Tu peux les autoriser dans les réglages du navigateur.'
-          : 'Activation impossible pour le moment. Réessaie depuis Réglages.',
-    );
-  }
-
-  if (!visible) {
-    return (
-      <p className="card" role="status">
-        {message}
-      </p>
-    );
-  }
-  return (
-    <section className="card" aria-labelledby="push-title">
-      <h2 id="push-title" className="section-title">
-        🔔 Rappels sur ce téléphone
-      </h2>
-      <p>Reçois les échéances et les alertes de budget, même application fermée.</p>
-      <div className="actions">
-        <button type="button" className="btn-primary" onClick={() => void activate()}>
-          Activer
-        </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => {
-            postponePushPrompt();
-            setVisible(false);
-          }}
-        >
-          Plus tard
-        </button>
-      </div>
-    </section>
-  );
-}
 
 // Reste du budget, ou dépassement, en clair.
 function remainingLabel(budget: number, spent: number): string {
@@ -222,8 +171,6 @@ export function Home({ onEdit }: { onEdit: (tx: Transaction) => void }) {
       <h1 className="title">{name ? `Bonjour, ${name}` : 'Bonjour'}</h1>
 
       <MissingSetupReminder items={setupItems} />
-
-      <PushPrompt />
 
       {upcoming(profile?.finance?.recurring ?? [], localDate()).length > 0 && (
         <section className="card" aria-labelledby="echeance-title">

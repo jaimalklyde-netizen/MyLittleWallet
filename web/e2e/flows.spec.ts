@@ -2,7 +2,15 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Parcours clés sur le build de production, sans réseau : l'API et Sentry sont coupés (aucun appel réel).
 // Le profil est préparé dans IndexedDB (inscription et visite guidée considérées comme faites).
-async function enterApp(page: Page) {
+async function enterApp(page: Page, prompts = false) {
+  if (!prompts) {
+    // Fenêtres d'entrée testées à part : guide déjà vu, notifications déjà autorisées.
+    // Chromium sans interface refuse les notifications malgré grantPermissions : l'autorisation est simulée.
+    await page.addInitScript(() => {
+      sessionStorage.setItem('mlw-install-guide-seen', '1');
+      Object.defineProperty(Notification, 'permission', { get: () => 'granted' });
+    });
+  }
   await page.route(/onrender\.com|sentry\.io/, (route) => route.fulfill({ status: 503, body: '' }));
   await page.goto('/');
   await expect(page.locator('h1').first()).toBeVisible();
@@ -35,7 +43,7 @@ async function enterApp(page: Page) {
       }),
   );
   await page.reload();
-  await expect(page.getByRole('heading', { name: /Bonjour/ })).toBeVisible();
+  if (!prompts) await expect(page.getByRole('heading', { name: /Bonjour/ })).toBeVisible();
 }
 
 async function addExpense(page: Page, digits: string, motif: string) {
@@ -105,4 +113,16 @@ test('écran Finances : récurrence ajoutée et échéancier de dette', async ({
   await expect(page.getByText(/Loyer · 500/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Remboursement des dettes' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Portefeuilles' })).toBeVisible();
+});
+
+test('entrée : guide d’installation puis fenêtre des notifications avec OK pour seul choix', async ({ page }) => {
+  await enterApp(page, true);
+  const guide = page.getByRole('dialog', { name: /écran d’accueil/ });
+  await expect(guide).toBeVisible();
+  await guide.getByRole('button', { name: 'J’ai compris' }).click();
+  const gate = page.getByRole('dialog', { name: /Notifications/ });
+  await expect(gate).toBeVisible();
+  await expect(gate.getByRole('button')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(gate).toBeVisible();
 });
