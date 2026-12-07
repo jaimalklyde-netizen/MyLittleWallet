@@ -6,6 +6,9 @@ import { App } from './App';
 import { applyTheme, readThemePref, watchSystemTheme } from './theme';
 import { seedIfEmpty } from './seed';
 import { requestPersistentStorage } from './persist';
+import { startMonitoring } from './lib/monitoring';
+
+startMonitoring();
 
 applyTheme(readThemePref());
 watchSystemTheme();
