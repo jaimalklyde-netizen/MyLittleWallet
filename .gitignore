@@ -32,3 +32,4 @@ graphify-out/
 .wrangler/
 *.tsbuildinfo
 /home-360.png
+!web/.env.production
