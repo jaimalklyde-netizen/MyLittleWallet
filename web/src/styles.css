@@ -2180,3 +2180,34 @@ a.row-button:active {
   flex-direction: column;
   gap: 6px;
 }
+
+/* Échéancier de dette. */
+.table-scroll {
+  overflow-x: auto;
+  margin-bottom: 8px;
+}
+
+.value-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.value-table th,
+.value-table td {
+  padding: 6px 4px;
+  text-align: right;
+  border-bottom: 1px solid var(--sep);
+}
+
+.value-table th:first-child,
+.value-table td:first-child {
+  text-align: left;
+}
+
+.statement {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}

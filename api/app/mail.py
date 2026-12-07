@@ -143,6 +143,19 @@ def render_reminder() -> tuple[str, str]:
     return subject, body
 
 
+def render_due(items: list[tuple[str, int]], day: str) -> tuple[str, str]:
+    """Rappel d'échéance : opérations récurrentes prévues demain."""
+    subject = "Rappel : échéance demain"
+    rows = [(motif, f"{amount:,} GNF".replace(",", " ")) for motif, amount in items]
+    body = _page(
+        "Échéance demain",
+        rows,
+        "Rappel envoyé la veille de chaque échéance.",
+        intro=f"Ces opérations récurrentes arrivent le {day[8:10]}/{day[5:7]} : prévois l'argent nécessaire.",
+    )
+    return subject, body
+
+
 def render_document(*, title: str, message: str, filename: str) -> str:
     """Corps d'un email qui joint un document (PDF). Le texte libre est échappé ; le document est en pièce jointe."""
     text = message.strip()

@@ -1,8 +1,8 @@
 """Rappel d'inactivité : si rien n'a été saisi depuis 24 heures, un rappel par jour au plus (cahier, rappels).
 
 - Push : envoyé à chaque appareil abonné du compte.
-- Email : envoyé tout de suite si l'appareil a été vu depuis 24 heures ; sinon mis en attente (statut « held »)
-  et libéré à la prochaine connexion de l'appareil. Un seul rappel en attente par compte : le plus récent.
+- Email : envoyé tout de suite (un rappel qui attend l'ouverture de l'app n'atteint jamais celui qui ne l'ouvre pas).
+- Échéances : la veille d'une opération récurrente (réglages synchronisés), push et email, une fois par jour.
 - Un compte créé depuis moins de 24 heures n'est pas relancé.
 Déclenché par une tâche planifiée (POST /v1/cron/reminders, secret partagé).
 """
@@ -10,18 +10,18 @@ Déclenché par une tâche planifiée (POST /v1/cron/reminders, secret partagé)
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .auth import budget_key
 from .config import Settings
-from .db import AuthSession, EmailJob, MashiaCopy, PushSubscription, TransactionCopy, User
+from .db import EmailJob, MashiaCopy, ProfileCopy, PushSubscription, TransactionCopy, User
 from .email_jobs import enqueue
-from .mail import render_reminder
+from .mail import render_due, render_reminder
 
 REMINDER_AFTER = timedelta(hours=24)
 PUSH_PAYLOAD = {
@@ -78,32 +78,60 @@ async def run_reminders(
             if 200 <= status < 300:
                 stats["push"] += 1
 
-        if not settings.email_enabled:
-            continue
-        seen_recently = session.scalar(
-            select(func.count()).select_from(AuthSession).where(
-                AuthSession.user_id == user.id,
-                AuthSession.revoked_at.is_(None),
-                AuthSession.last_seen_at >= cutoff,
-            )
-        )
         subject, html = render_reminder()
         job_id = budget_key(user.id, f"reminder:{now.date().isoformat()}")
-        if seen_recently:
-            enqueue(
-                session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
-                receipt_number=None, now=now, user_id=user.id,
-            )
-            stats["email"] += 1
-        else:
-            # Appareil hors connexion : un seul rappel en attente, remplacé par le plus récent.
-            session.execute(
-                delete(EmailJob).where(EmailJob.user_id == user.id, EmailJob.kind == "reminder", EmailJob.status == "held")
-            )
-            enqueue(
-                session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
-                receipt_number=None, now=now, user_id=user.id, held=True,
-            )
-            stats["attente"] += 1
+        enqueue(
+            session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
+            receipt_number=None, now=now, user_id=user.id,
+        )
+        stats["email"] += 1
+    session.flush()
+    return stats
+
+
+def due_tomorrow(payload: dict[str, Any], tomorrow: date) -> list[tuple[str, int]]:
+    """Opérations récurrentes actives dont l'échéance tombe demain : (motif, montant)."""
+    finance = payload.get("finance") or {}
+    items: list[tuple[str, int]] = []
+    for r in finance.get("recurring") or []:
+        if not isinstance(r, dict) or not r.get("active"):
+            continue
+        try:
+            day = min(28, max(1, int(r.get("day", 0))))
+            amount = int(r.get("amount", 0))
+        except (TypeError, ValueError):
+            continue
+        start = str(r.get("from") or "")
+        if amount <= 0 or day != tomorrow.day or tomorrow.isoformat()[:7] < start:
+            continue
+        items.append((str(r.get("motif") or "Opération")[:80], amount))
+    return items
+
+
+async def run_due_reminders(session: Session, now: datetime, send_push: PushSender) -> dict[str, int]:
+    """Rappel la veille des échéances. Un seul envoi par compte et par jour (le job email sert de marque)."""
+    tomorrow = (now + timedelta(days=1)).date()
+    stats = {"comptes": 0, "push": 0, "email": 0}
+    for profile in session.scalars(select(ProfileCopy)).all():
+        items = due_tomorrow(profile.payload or {}, tomorrow)
+        if not items:
+            continue
+        job_id = budget_key(profile.user_id, f"due:{tomorrow.isoformat()}")
+        if session.get(EmailJob, job_id) is not None:
+            continue
+        user = session.get(User, profile.user_id)
+        if user is None:
+            continue
+        stats["comptes"] += 1
+        text = ", ".join(f"{motif} ({amount:,} GNF)".replace(",", " ") for motif, amount in items)
+        payload = {"title": "Échéance demain", "body": text[:180], "tag": "rappel-echeance"}
+        for row in session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all():
+            status = await send_push({"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}, payload)
+            if 200 <= status < 300:
+                stats["push"] += 1
+        subject, html = render_due(items, tomorrow.isoformat())
+        enqueue(session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
+                receipt_number=None, now=now, user_id=user.id)
+        stats["email"] += 1
     session.flush()
     return stats
