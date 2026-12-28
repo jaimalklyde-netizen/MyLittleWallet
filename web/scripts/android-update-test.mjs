@@ -41,12 +41,15 @@ async function tapSystem(pattern, timeout = 30_000) {
   while (Date.now() < end) {
     try {
       shell('uiautomator dump /sdcard/ui.xml');
-      const node = (shell('cat /sdcard/ui.xml').match(/<node [^>]*>/g) ?? []).find((n) => pattern.test(n));
+      const nodes = shell('cat /sdcard/ui.xml').match(/<node [^>]*>/g) ?? [];
+      // Émulateur lent : la fenêtre « Pixel Launcher isn't responding » passe devant ; on la ferme avant de continuer.
+      const launcherStuck = nodes.some((n) => n.includes('text="Pixel Launcher '));
+      const node = nodes.find((n) => (launcherStuck ? /text="Close app"/ : pattern).test(n));
       const box = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
       if (box) {
         const [x1, y1, x2, y2] = box.slice(1).map(Number);
         shell(`input tap ${(x1 + x2) / 2} ${(y1 + y2) / 2}`);
-        return;
+        if (!launcherStuck) return;
       }
     } catch {
       // Écran en mouvement : nouvel essai.
@@ -100,7 +103,6 @@ try {
 
   // ---- Version 1 ----
   // Émulateur lent : la fenêtre « Pixel Launcher ne répond pas » couvrirait l'écran testé. Notre application, elle, reste contrôlée.
-  shell('settings put global hide_error_dialogs 1');
   adb('install', v1);
   const before = packageInfo();
   let page = await launch();
