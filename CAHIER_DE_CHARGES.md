@@ -1,6 +1,6 @@
 # MyLittleWallet : cahier des charges
 
-Version 1.1, 2 décembre 2026
+Version 1.2, 28 décembre 2026
 
 Ce document est la référence unique du projet. Il se donne en entier à l'agent de développement. Tout point non tranché ici est traité dans la section 23.
 
@@ -11,14 +11,14 @@ MyLittleWallet est une application personnelle de suivi financier pour un utilis
 Principes non négociables :
 
 1. Vitesse : enregistrer une dépense prend moins de 5 secondes, avec ou sans réseau.
-2. Sans compte : aucune inscription, aucun mot de passe. On ouvre l'application et on s'en sert.
+2. Un seul compte, celui du propriétaire : connexion par code reçu par email, sans mot de passe. La session dure 365 jours, donc on ouvre l'application et on s'en sert.
 3. Hors ligne d'abord : le réseau sert à synchroniser, envoyer des emails et appeler l'IA. Il ne bloque jamais la saisie.
 4. Personnel : l'application apprend les habitudes, les montants habituels et le vocabulaire de l'utilisateur.
 5. Sobre : design de type Apple, aucun emoji, aucune animation superflue, aucun bug visible.
 
 ## 2. Utilisateur et contexte
 
-- Un seul utilisateur principal, sur un téléphone Android ou iPhone. Pas de partage entre personnes en v1.
+- Un seul utilisateur : le propriétaire du projet, avec son compte personnel. L'application est installée sur son téléphone et sur aucun autre. Pas de partage entre personnes.
 - La connexion internet est souvent absente ou très lente. La saisie, la revue, les graphiques et les budgets doivent marcher à 100 % sans réseau.
 - Monnaie : franc guinéen (GNF) uniquement en v1. Pas de décimales. Montants de quelques milliers à plusieurs millions de GNF.
 - Modes de paiement : espèces, Orange Money, MTN MoMo, autre. La liste est modifiable.
@@ -376,7 +376,7 @@ Puis accueil directement.
 
 Sécurité :
 
-- Sans compte, la protection repose sur un jeton d'appareil. Au premier lancement, l'application génère un jeton aléatoire de 256 bits, le conserve sur l'appareil et l'envoie à chaque appel. Le serveur ne garde que son empreinte (hash). Un seul appareil principal en v1.
+- La protection repose sur le compte du propriétaire : un code à usage unique envoyé par email ouvre une session de 365 jours. L'application conserve le jeton de session sur l'appareil et l'envoie à chaque appel. Le serveur ne garde que son empreinte (hash). Un seul appareil principal en v1.
 - Limites de débit sur l'IA, l'envoi d'emails et la synchronisation, pour éviter l'usage abusif et l'épuisement des quotas.
 - Aucune clé dans le navigateur ni dans le dépôt.
 - Aucun outil d'analyse tiers, aucun traceur, aucune publicité.

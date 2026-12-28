@@ -4,6 +4,7 @@ Référence fonctionnelle : [CAHIER_DE_CHARGES.md](CAHIER_DE_CHARGES.md). Ce fic
 
 ## Choix confirmés par le propriétaire
 
+- Usage strictement personnel (confirmé le 28 décembre 2026) : le propriétaire est le seul utilisateur, avec son compte personnel, et l'application n'est installée que sur son téléphone. Les comptes par code email servent à protéger et à synchroniser ses données, pas à accueillir d'autres personnes.
 - Nom du projet « Mashia » (et non « Machia »).
 - Français uniquement, GNF uniquement en v1.
 - Google Sheets pour la synchronisation, par compte de service (pas Excel, pas OneDrive).
