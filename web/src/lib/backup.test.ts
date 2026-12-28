@@ -33,7 +33,7 @@ describe('sauvegarde', () => {
   }, 30_000);
 
   it('garde les réglages, les opérations récurrentes, les catégories renommées et les photos, jamais la session', async () => {
-    const recurring = { id: 'r1', motif: 'loyer', amount: 500000 };
+    const recurring = { id: 'r1', motif: 'loyer', amount: 500000, active: true };
     await seedDefaults();
     await db.categories.update('cat-loyer', { name: 'Maison' });
     await db.profile.put({ id: 'me', sessionToken: 'secret', alertPercent: 80, paymentModes: ['Carte'], typicalAmounts: {}, finance: { recurring: [recurring] } } as never);
@@ -49,6 +49,7 @@ describe('sauvegarde', () => {
 
     const profile = await db.profile.get('me');
     expect(profile?.finance?.recurring?.map((r) => r.id)).toEqual(['r2', 'r1']);
+    expect(profile?.finance?.recurring?.map((r) => r.active)).toEqual([true, false]); // peut-être supprimée ici : en pause
     expect(profile?.alertPercent).toBe(50);
     expect(profile?.paymentModes).toEqual(['Espèces', 'Carte']);
     expect((await db.categories.get('cat-loyer'))?.name).toBe('Maison');

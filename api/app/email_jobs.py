@@ -22,6 +22,7 @@ from .mail import EmailError, send_brevo
 RETRY_DELAYS: tuple[timedelta, ...] = (timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60))
 MAX_ATTEMPTS = 1 + len(RETRY_DELAYS)
 TEMPORARY_ERRORS = frozenset({"quota", "http_402", "http_429", "reseau"})
+LOST_REPLY = "reponse_perdue"
 SLOW_RETRY_DELAY = timedelta(hours=6)
 MAX_SLOW_ATTEMPTS = 12
 BATCH_SIZE = 50
@@ -85,10 +86,10 @@ def release_held(session: Session, user_id: str, now: datetime) -> int:
     return len(jobs)
 
 
-def _next_delay(code: str, attempts: int) -> timedelta | None:
+def _next_delay(code: str, attempts: int, lost_before: bool) -> timedelta | None:
     """Attente avant la tentative suivante, ou None si l'email est abandonné."""
-    if code == "reponse_perdue" and attempts >= 2:
-        return None
+    if code == LOST_REPLY:
+        return None if lost_before else RETRY_DELAYS[-1]
     if attempts < MAX_ATTEMPTS:
         return RETRY_DELAYS[attempts - 1]
     if code in TEMPORARY_ERRORS and attempts < MAX_ATTEMPTS + MAX_SLOW_ATTEMPTS:
@@ -113,8 +114,9 @@ async def attempt_job(session: Session, client: httpx.AsyncClient, settings: Set
         )
     except EmailError as exc:
         job.attempts += 1
+        lost_before = job.last_error == LOST_REPLY
         job.last_error = exc.code[:64]
-        delay = _next_delay(exc.code, job.attempts)
+        delay = _next_delay(exc.code, job.attempts, lost_before)
         if delay is None:
             job.status = "failed"
         job.next_attempt_at = None if delay is None else now + delay

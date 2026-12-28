@@ -103,10 +103,13 @@ async function restoreSettings(saved: Backup['settings']): Promise<number> {
     typicalAmounts: { ...typicalAmounts, ...current.typicalAmounts },
   } as Profile;
   if (finance) {
+    // Appareil déjà utilisé : une opération absente y a peut-être été supprimée. Elle revient en pause, sinon ses mois
+    // passés seraient recréés comme de vrais mouvements. Nouvel appareil : elle revient telle quelle.
+    const recurring = current.finance?.recurring === undefined ? finance.recurring : finance.recurring?.map((r) => ({ ...r, active: false }));
     next.finance = {
       ...finance,
       ...current.finance,
-      recurring: addMissing(current.finance?.recurring, finance.recurring),
+      recurring: addMissing(current.finance?.recurring, recurring),
       goals: addMissing(current.finance?.goals, finance.goals),
       walletChecks: finance.walletChecks ? { ...finance.walletChecks, ...current.finance?.walletChecks } : current.finance?.walletChecks,
     };

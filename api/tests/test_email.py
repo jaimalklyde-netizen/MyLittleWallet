@@ -212,3 +212,16 @@ def test_lost_reply_is_retried_once_only() -> None:
     job, count = _attempts_until_failed(lost)
     assert job.status == "failed" and job.last_error == "reponse_perdue"
     assert count == 2
+
+
+def test_first_lost_reply_after_another_failure_is_still_retried() -> None:
+    calls: list[int] = []
+
+    def refused_then_lost(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 3:
+            return httpx.Response(201, json={"messageId": "<m>"})
+        raise (httpx.ConnectError if len(calls) == 1 else httpx.ReadTimeout)("x", request=request)
+
+    job, count = _attempts_until_failed(refused_then_lost)
+    assert job.status == "sent" and count == 3

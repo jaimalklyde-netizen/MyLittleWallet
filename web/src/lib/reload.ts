@@ -10,8 +10,15 @@ export async function reloadApp(): Promise<void> {
   window.location.reload();
 }
 
-// Saisie en cours : une feuille est ouverte, ou un champ a le focus.
+const EDIT_GRACE_MS = 3 * 60_000;
+let lastInputAt = -Infinity;
+document.addEventListener('input', () => {
+  lastInputAt = Date.now();
+});
+
+// Saisie en cours : une feuille est ouverte, un champ a le focus, ou un champ vient d'être rempli (formulaires dans la page).
 function isEditing(): boolean {
+  if (Date.now() - lastInputAt < EDIT_GRACE_MS) return true;
   return document.querySelector('dialog[open]') !== null || document.activeElement?.matches('input, textarea, select') === true;
 }
 
