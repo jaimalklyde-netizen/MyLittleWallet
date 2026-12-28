@@ -31,6 +31,7 @@ REQUIRED_FOR_FULL_MODE: tuple[str, ...] = (
     "CRON_SECRET",
 )
 
+ADMIN_VIEW_KEY_MIN = 32
 DEFAULT_DATABASE_URL = "sqlite:///./data/mylittlewallet.db"
 DEFAULT_AI_CONFIG = os.path.join(os.path.dirname(os.path.dirname(__file__)), "config", "ai_models.json")
 
@@ -49,6 +50,8 @@ class Settings:
     vapid_subject: str = ""
     # Administrateur : seule adresse autorisée au tableau de bord (/dev/admin) et propriétaire des données d'origine.
     admin_email: str = ""
+    # Clé de lecture du tableau de bord (lien personnel, sans connexion). Trop courte ou vide = accès par clé refusé.
+    admin_view_key: str = field(default="", repr=False)
     # Secret partagé avec la tâche planifiée (rappels d'inactivité). Vide = tâche refusée.
     cron_secret: str = field(default="", repr=False)
     # Développement local uniquement : renvoie le code de connexion dans la réponse (jamais en production).
@@ -68,6 +71,10 @@ class Settings:
     @property
     def push_enabled(self) -> bool:
         return bool(self.vapid_private_key and self.vapid_public_key and self.vapid_subject)
+
+    @property
+    def admin_view_enabled(self) -> bool:
+        return len(self.admin_view_key) >= ADMIN_VIEW_KEY_MIN
 
     @property
     def auth_enabled(self) -> bool:
@@ -107,6 +114,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         vapid_public_key=source.get("VAPID_PUBLIC_KEY", "").strip(),
         vapid_subject=source.get("VAPID_SUBJECT", "").strip(),
         admin_email=source.get("ADMIN_EMAIL", "").strip().lower(),
+        admin_view_key=source.get("ADMIN_VIEW_KEY", "").strip(),
         cron_secret=source.get("CRON_SECRET", "").strip(),
         dev_otp_echo=_flag(source.get("DEV_OTP_ECHO", "")),
         sheets_mirror_url=source.get("GSHEET_MIRROR_URL", "").strip(),

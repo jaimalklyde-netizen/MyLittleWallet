@@ -68,6 +68,25 @@ test('budget mensuel global enregistré', async ({ page }) => {
   const field = page.getByLabel('Budget mensuel global');
   await field.fill('500000');
   await field.press('Enter');
+  // L'écriture locale est asynchrone : recharger avant sa fin l'annulerait.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          new Promise<number>((resolve, reject) => {
+            const request = indexedDB.open('mylittlewallet');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const count = request.result.transaction('budgets').objectStore('budgets').count();
+              count.onsuccess = () => {
+                request.result.close();
+                resolve(count.result);
+              };
+            };
+          }),
+      ),
+    )
+    .toBe(1);
   await page.reload();
   await page.getByRole('link', { name: 'Réglages', exact: true }).click();
   await expect(page.getByLabel('Budget mensuel global')).toHaveValue('500000');

@@ -1,14 +1,139 @@
-// Tableau de bord administrateur (/dev/admin). Session propre à l'onglet (sessionStorage), jamais rattachée à l'appareil :
-// l'administrateur ne devient pas « connecté » dans l'application. Le serveur ne renvoie que des compteurs agrégés.
+// Tableau de bord du propriétaire (/dev/admin) : lecture de toutes les données. Trois accès, dans cet ordre :
+// 1. le lien personnel (/#/dev/admin?cle=…), ouvert une fois : la clé reste sur l'appareil, sans connexion ;
+// 2. la session de l'application, si elle appartient au compte administrateur ;
+// 3. un code reçu par email (session propre à l'onglet), si aucun des deux n'existe.
 
-import { AuthFailure, normalizeEmail, requestLoginCode } from './auth';
+import { AuthFailure, normalizeEmail, requestLoginCode, sessionToken } from './auth';
 import { apiRequest, ApiError } from './sync/api';
 
 const SESSION_KEY = 'mlw-admin-session';
+const LINK_KEY = 'mlw-admin-cle';
+const KEY_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+// Serveur gratuit : le réveil peut prendre près d'une minute.
+const LOAD_TIMEOUT_MS = 70_000;
 
 export interface AdminSession {
   email: string;
   token: string;
+}
+
+/** link : lien personnel ; app : session de l'application ; code : session ouverte par code dans cet onglet. */
+export type AdminAccess = { kind: 'link'; key: string } | { kind: 'app' | 'code'; token: string };
+
+/** Garde la clé du lien personnel sur l'appareil et la retire de l'adresse affichée. */
+export function captureAdminKey(): void {
+  const { hash, pathname, search } = window.location;
+  if (!hash.startsWith('#/dev/admin?')) return;
+  const key = new URLSearchParams(hash.slice(hash.indexOf('?') + 1)).get('cle');
+  if (!key) return;
+  if (KEY_PATTERN.test(key)) {
+    try {
+      localStorage.setItem(LINK_KEY, key);
+    } catch {
+      return; // pas de stockage : la clé reste dans l'adresse, seul moyen de la relire
+    }
+  }
+  window.history.replaceState(window.history.state, '', `${pathname}${search}#/dev/admin`);
+}
+
+function readAdminKey(): string | null {
+  try {
+    const stored = localStorage.getItem(LINK_KEY);
+    if (stored) return stored;
+  } catch {
+    // Stockage refusé : la clé peut encore être dans l'adresse.
+  }
+  const { hash } = window.location;
+  const key = hash.startsWith('#/dev/admin?') ? new URLSearchParams(hash.slice(hash.indexOf('?') + 1)).get('cle') : null;
+  return key && KEY_PATTERN.test(key) ? key : null;
+}
+
+export function forgetAdminKey(): void {
+  try {
+    localStorage.removeItem(LINK_KEY);
+  } catch {
+    // Rien à effacer.
+  }
+}
+
+/** Accès disponible sur cet appareil, sans rien demander. null : il faut un code. */
+export async function findAdminAccess({ skipLink = false } = {}): Promise<AdminAccess | null> {
+  captureAdminKey();
+  const key = skipLink ? null : readAdminKey();
+  if (key) return { kind: 'link', key };
+  const opened = readAdminSession();
+  if (opened) return { kind: 'code', token: opened.token };
+  const token = await sessionToken();
+  if (!token) return null;
+  try {
+    const me = await apiRequest<{ isAdmin: boolean }>('/v1/auth/me', { token, timeoutMs: LOAD_TIMEOUT_MS });
+    return me.isAdmin ? { kind: 'app', token } : null;
+  } catch (error) {
+    // Base arrêtée ou hors ligne : le tableau de bord s'ouvre et affiche la vraie cause. Le serveur vérifie toujours les droits.
+    return isUnauthorized(error) ? null : { kind: 'app', token };
+  }
+}
+
+function credentials(access: AdminAccess): { adminKey?: string; token?: string; timeoutMs: number } {
+  return access.kind === 'link' ? { adminKey: access.key, timeoutMs: LOAD_TIMEOUT_MS } : { token: access.token, timeoutMs: LOAD_TIMEOUT_MS };
+}
+
+export interface AccountData {
+  transactions: Record<string, unknown>[];
+  budgets: Record<string, unknown>[];
+  mashia: { kind: string; row: Record<string, unknown> }[];
+  records: { store: string; id: string; updatedAt: string; deletedAt: string | null; payload: Record<string, unknown> }[];
+  profile: { updatedAt: string; payload: Record<string, unknown> } | null;
+}
+
+export interface AdminAccount {
+  id: string;
+  email: string;
+  creeLe: string;
+  dernierRappel: string | null;
+  abonnementsPush: number;
+  sessions: { ouverteLe: string; vueLe: string; active: boolean }[];
+  donnees: AccountData;
+}
+
+export interface AdminTelemetry {
+  dernierEvenement: string | null;
+  parJour: { jour: string; total: number }[];
+  parType: Record<string, number>;
+  codes: { email: string; usage: string; demandeLe: string; utilise: boolean; essais: number }[];
+}
+
+export interface AdminData {
+  serverTime: string;
+  comptes: AdminAccount[];
+  telemetrie: AdminTelemetry;
+}
+
+export interface QueuedEmail {
+  id: string;
+  type: string;
+  destinataire: string;
+  objet: string;
+  statut: string;
+  essais: number;
+  recu: string | null;
+  creeLe: string;
+  envoyeLe: string | null;
+  erreur: string | null;
+}
+
+export interface SentEmail {
+  id: string;
+  destinataire: string;
+  objet: string;
+  date: string;
+  etats: string[];
+}
+
+export interface AdminEmails {
+  /** null : la base ne répond pas. */
+  file: QueuedEmail[] | null;
+  brevo: { disponible: boolean; jours: number; incomplet: boolean; emails: SentEmail[] };
 }
 
 export interface AiModelStatus {
@@ -73,8 +198,16 @@ export async function verifyAdminCode(email: string, code: string): Promise<Admi
   return session;
 }
 
-export function loadAdminMetrics(token: string): Promise<AdminMetrics> {
-  return apiRequest<AdminMetrics>('/v1/admin/metrics', { token });
+export function loadAdminMetrics(access: AdminAccess): Promise<AdminMetrics> {
+  return apiRequest<AdminMetrics>('/v1/admin/metrics', credentials(access));
+}
+
+export function loadAdminData(access: AdminAccess): Promise<AdminData> {
+  return apiRequest<AdminData>('/v1/admin/data', credentials(access));
+}
+
+export function loadAdminEmails(access: AdminAccess): Promise<AdminEmails> {
+  return apiRequest<AdminEmails>('/v1/admin/emails', credentials(access));
 }
 
 /** Ferme la session côté serveur (si joignable) puis efface celle de l'onglet. */
@@ -90,6 +223,11 @@ export async function endAdminSession(token: string): Promise<void> {
 
 export function isUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+/** Le serveur répond, mais pas sa base (quota gratuit du mois atteint, par exemple). */
+export function isDatabaseDown(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503;
 }
 
 const CODE_MESSAGES: Record<string, string> = {

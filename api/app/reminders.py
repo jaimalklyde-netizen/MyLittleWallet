@@ -72,13 +72,6 @@ async def run_reminders(
         stats["comptes"] += 1
         user.last_reminder_at = now
 
-        subscriptions = session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
-        for row in subscriptions:
-            subscription = {"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}
-            status = await send_push(subscription, PUSH_PAYLOAD)
-            if 200 <= status < 300:
-                stats["push"] += 1
-
         subject, html = render_reminder()
         job_id = budget_key(user.id, f"reminder:{now.date().isoformat()}")
         enqueue(
@@ -86,6 +79,13 @@ async def run_reminders(
             receipt_number=None, now=now, user_id=user.id,
         )
         stats["email"] += 1
+        session.commit()  # aucune écriture en attente pendant les appels réseau qui suivent
+        subscriptions = session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all()
+        for row in subscriptions:
+            subscription = {"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}
+            status = await send_push(subscription, PUSH_PAYLOAD)
+            if 200 <= status < 300:
+                stats["push"] += 1
     session.flush()
     return stats
 
@@ -126,14 +126,15 @@ async def run_due_reminders(session: Session, now: datetime, send_push: PushSend
         stats["comptes"] += 1
         text = ", ".join(f"{motif} ({amount:,} GNF)".replace(",", " ") for motif, amount in items)
         payload = {"title": "Échéance demain", "body": text[:180], "tag": "rappel-echeance"}
-        for row in session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all():
-            status = await send_push({"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}, payload)
-            if 200 <= status < 300:
-                stats["push"] += 1
         subject, html = render_due(items, tomorrow.isoformat())
         enqueue(session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
                 receipt_number=None, now=now, user_id=user.id)
         stats["email"] += 1
+        session.commit()
+        for row in session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all():
+            status = await send_push({"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}, payload)
+            if 200 <= status < 300:
+                stats["push"] += 1
     session.flush()
     return stats
 
@@ -165,13 +166,14 @@ async def run_profile_reminders(session: Session, now: datetime, send_push: Push
             continue
         stats["comptes"] += 1
         payload = {"title": "Complète ton profil", "body": "À régler : " + ", ".join(missing) + ".", "tag": "rappel-profil"}
-        for row in session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all():
-            status = await send_push({"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}, payload)
-            if 200 <= status < 300:
-                stats["push"] += 1
         subject, html = render_profile(missing)
         enqueue(session, job_id=job_id, kind="reminder", to_address=user.email, subject=subject, html=html,
                 receipt_number=None, now=now, user_id=user.id)
         stats["email"] += 1
+        session.commit()
+        for row in session.scalars(select(PushSubscription).where(PushSubscription.user_id == user.id)).all():
+            status = await send_push({"endpoint": row.endpoint, "keys": {"p256dh": row.p256dh, "auth": row.auth}}, payload)
+            if 200 <= status < 300:
+                stats["push"] += 1
     session.flush()
     return stats

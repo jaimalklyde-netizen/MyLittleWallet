@@ -24,6 +24,8 @@ interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT';
   /** Jeton de session (Authorization: Bearer). */
   token?: string;
+  /** Clé du lien personnel vers le tableau de bord (X-Admin-Key). */
+  adminKey?: string;
   body?: unknown;
   timeoutMs?: number;
 }
@@ -35,6 +37,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     const headers: Record<string, string> = {};
     if (options.token) headers.Authorization = `Bearer ${options.token}`;
+    if (options.adminKey) headers['X-Admin-Key'] = options.adminKey;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     const response = await fetch(baseUrl + path, {
       method: options.method ?? 'GET',

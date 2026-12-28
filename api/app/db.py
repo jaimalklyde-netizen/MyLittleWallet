@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from collections.abc import Callable
 from datetime import datetime
 
 from sqlalchemy import JSON, DateTime, Integer, String, Text, create_engine, inspect, text
@@ -207,7 +209,8 @@ def make_engine(url: str) -> Engine:
         if path:
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         return create_engine(url, connect_args={"check_same_thread": False})
-    return create_engine(url, pool_pre_ping=True)
+    # Sans délai explicite, psycopg attend 130 s par adresse : le serveur entier serait figé.
+    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 10})
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
@@ -217,3 +220,29 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
         # Base coupée (quota Neon dépassé, par exemple) : le serveur démarre quand même et reprend dès qu'elle revient.
         logger.warning("base injoignable au démarrage : schéma non vérifié")
     return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def make_resilient_session_factory(engine: Engine) -> Callable[[], Session]:
+    """Fabrique de sessions qui accepte une base injoignable au démarrage (quota Neon dépassé, par exemple).
+
+    Le schéma est vérifié à la première connexion réussie : le serveur démarre, répond 503 sur les routes qui lisent
+    la base, puis reprend seul dès qu'elle revient.
+    """
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    lock = threading.Lock()
+    ready = False
+
+    def open_session() -> Session:
+        nonlocal ready
+        if not ready:
+            with lock:
+                if not ready:
+                    migrate_schema(engine)
+                    ready = True
+        return factory()
+
+    try:
+        open_session().close()
+    except OperationalError:
+        logger.warning("base injoignable au démarrage : nouvel essai à la prochaine requête")
+    return open_session

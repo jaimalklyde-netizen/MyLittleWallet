@@ -51,6 +51,9 @@ cd "C:/Users/klyde/Desktop/VS CODE PROJECT/MyLittleWallet"
 
 ## Points à surveiller
 
+- Quota Neon : la base ne doit jamais être interrogée en boucle. Chaque réveil compte au moins 5 minutes. La file d'emails suit une horloge en mémoire (`QueueClock`), les rappels passent toutes les 3 heures. Quota épuisé le 22 décembre 2026 (110 CU-heures) ; remise à zéro le 1er de chaque mois à 00:00 UTC.
+- Tableau de bord `/dev/admin` : lecture de toutes les données par lien personnel. La clé est `ADMIN_VIEW_KEY` (Render et `.env`). Pour révoquer le lien : changer la clé sur Render, puis redéployer. Ne jamais écrire le lien dans un fichier versionné (dépôt public).
+- Le compte Brevo est partagé avec une autre application : le tableau de bord n'affiche que les mails étiquetés `mylittlewallet` ou aux objets reconnus (`api/app/admin.py`).
 - Ne jamais ajouter un second service Render : le ping 5 min consomme déjà 744 h sur 750.
 - `ALLOWED_ORIGIN` sur Render ne peut contenir qu'une origine : `https://mylittlewallet.pages.dev`. Changer de domaine impose de le modifier, puis de redéployer.
 - Une modification de variable d'environnement sur Render ne redéploie pas seule : lancer un déploiement manuel.
@@ -60,6 +63,7 @@ cd "C:/Users/klyde/Desktop/VS CODE PROJECT/MyLittleWallet"
 
 ## Historique
 
+- 28 déc. 2026 : tableau de bord mobile en lecture complète, base laissée en veille, serveur qui démarre sans base, tests sur chaque PR (`tests.yml`).
 - 28 déc. 2026 : application Android Capacitor, signée et publiée par `android.yml`. Clé de signature dans `C:\Users\klyde\.mylittlewallet-signing\` (à copier hors de l'ordinateur) et dans l'environnement GitHub `android-release`.
 - 28 déc. 2026 : usage strictement personnel confirmé par le propriétaire et inscrit dans la documentation.
 - 3 déc. 2026 : déploiement initial (Render, Neon, Cloudflare Pages, UptimeRobot, GitHub Actions). Moniteur API corrigé de HEAD vers GET (405), passé en `up`.

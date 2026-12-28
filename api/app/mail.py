@@ -14,6 +14,8 @@ import httpx
 
 BREVO_URL = "https://api.brevo.com/v3/smtp/email"
 SENDER_NAME = "MyLittleWallet"
+# Le compte Brevo est partagé avec une autre application : l'étiquette distingue les emails de MyLittleWallet.
+BREVO_TAG = "mylittlewallet"
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _NBSP = " "
 
@@ -194,6 +196,7 @@ async def send_brevo(
         "to": [{"email": to}],
         "subject": subject,
         "htmlContent": html_content,
+        "tags": [BREVO_TAG],
     }
     if attachment:
         payload["attachment"] = attachment
