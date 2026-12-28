@@ -25,7 +25,7 @@ export function AccountView({ account }: { account: AdminAccount }) {
         </dl>
         {account.sessions.length > 0 && (
           <details className="admin-sessions">
-            <summary>Voir les {account.sessions.length} sessions</summary>
+            <summary>Détail des sessions ({account.sessions.length})</summary>
             <ul className="admin-lines">
               {account.sessions.map((session, index) => (
                 <li key={index}>

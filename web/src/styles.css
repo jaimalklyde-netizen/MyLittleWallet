@@ -1803,6 +1803,9 @@ a.chip {
 .admin-value.is-out {
   color: var(--expense);
 }
+.admin-page .search {
+  margin-top: 12px;
+}
 .admin-count {
   margin: 0 4px 6px;
 }
