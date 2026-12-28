@@ -5,6 +5,8 @@
 set -euo pipefail
 new="$1"; previous="${2:-}"; pkg=com.mylittlewallet.app
 mkdir -p android-test-results
+# Émulateur lent : pas de fenêtre « Pixel Launcher ne répond pas » par-dessus l'application (contrôlée par pidof).
+adb shell settings put global hide_error_dialogs 1
 
 start_app() {
   adb shell am force-stop "$pkg"
