@@ -9,7 +9,10 @@ import { requestPersistentStorage } from './persist';
 import { Sentry, startMonitoring } from './lib/monitoring';
 import { handleBackButton, isNativeApp } from './lib/native';
 import { refreshNativePermission } from './lib/notify';
+import { captureAdminKey } from './lib/admin';
 
+// Avant tout le reste : la clé du lien personnel quitte l'adresse avant le démarrage du suivi des erreurs.
+captureAdminKey();
 startMonitoring();
 
 applyTheme(readThemePref());

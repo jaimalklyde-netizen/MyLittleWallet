@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .config import Settings
@@ -109,6 +109,26 @@ async def attempt_job(session: Session, client: httpx.AsyncClient, settings: Set
     job.sent_at = now
     job.next_attempt_at = None
     job.last_error = None
+
+
+class QueueClock:
+    """Prochaine heure utile de la file, gardée en mémoire.
+
+    La tâche de fond passe chaque minute : sans cette horloge, elle interrogerait la base à chaque passage et
+    l'empêcherait de se mettre en veille (c'est ce qui a épuisé le quota Neon de décembre 2026).
+    """
+
+    def __init__(self) -> None:
+        self.next_at: datetime | None = datetime.min  # au démarrage : une vérification
+
+    def is_due(self, now: datetime) -> bool:
+        return self.next_at is not None and self.next_at <= now
+
+    def refresh(self, session: Session) -> None:
+        self.next_at = session.scalar(select(func.min(EmailJob.next_attempt_at)).where(EmailJob.status == "queued"))
+
+    def postpone(self, until: datetime) -> None:
+        self.next_at = until
 
 
 async def process_due(session: Session, client: httpx.AsyncClient, settings: Settings, now: datetime) -> int:

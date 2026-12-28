@@ -1714,68 +1714,177 @@ a.chip {
 }
 .admin-top {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
 }
 .admin-top .title {
-  margin-bottom: 4px;
+  margin: 0;
+  font-size: 28px;
 }
-.admin-top-actions {
-  display: flex;
-  flex-wrap: wrap;
+.admin-top .btn-secondary {
+  flex: none;
+  width: auto;
+}
+.admin-tabs {
+  position: sticky;
+  top: calc(-16px - env(safe-area-inset-top));
+  z-index: 2;
+  padding: calc(8px + env(safe-area-inset-top)) 0 10px;
+  background: var(--bg);
+}
+.admin-tabs .segmented {
+  margin: 0;
+}
+.admin-tabs .segmented button {
+  min-height: 44px;
+}
+.admin-page .chips {
   gap: 8px;
 }
-.admin-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin: 14px auto;
+.admin-page .chip {
+  min-height: 44px;
 }
-.admin-kpi {
-  padding: 14px;
-  border-radius: 14px;
-  background: var(--card);
-  border: 1px solid var(--sep);
-  min-width: 0;
+.admin-account-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.admin-kpi-value {
-  margin: 4px 0;
-  font-size: clamp(22px, 5vw, 30px);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
+.admin-wrap {
   overflow-wrap: anywhere;
 }
-.admin-grid {
+.admin-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   gap: 12px;
-  align-items: start;
+  margin: 0;
 }
-.admin-table-wrap {
-  overflow-x: auto;
-  margin-top: 10px;
+.admin-facts dt,
+.admin-fields dt {
+  color: var(--text-2);
+  font-size: 13px;
 }
-.admin-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
+.admin-facts dd,
+.admin-fields dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.admin-facts dd {
+  font-weight: 600;
+}
+.admin-total {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sep);
+}
+.admin-total strong {
+  flex: 1 0 100%;
+}
+.admin-value {
+  flex: none;
+  font-weight: 600;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
 }
-.admin-table th,
-.admin-table td {
-  padding: 8px 6px;
-  text-align: left;
-  border-bottom: 1px solid var(--sep);
-  white-space: nowrap;
+.admin-value.is-in {
+  color: var(--income);
 }
-.admin-table th {
+.admin-value.is-out {
+  color: var(--expense);
+}
+.admin-count {
+  margin: 0 4px 6px;
+}
+.admin-list,
+.admin-lines,
+.admin-bars {
+  list-style: none;
+}
+.admin-list {
+  margin: 0 auto 14px;
+}
+.admin-list li {
+  border-bottom: 1px solid var(--sep);
+}
+.admin-list li:last-child {
+  border-bottom: 0;
+}
+.admin-list summary {
+  border-bottom: 0;
+  cursor: pointer;
+  list-style: none;
+}
+.admin-list summary::-webkit-details-marker {
+  display: none;
+}
+.admin-list .row-label,
+.admin-list .row-sub {
+  display: block;
+}
+.admin-deleted {
+  text-decoration: line-through;
   color: var(--text-2);
-  font-weight: 600;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+}
+.admin-fields {
+  margin: 0 0 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 15px;
+}
+.admin-fields > div + div {
+  margin-top: 10px;
+}
+.admin-fields dd {
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.admin-more {
+  display: block;
+  width: 100%;
+  margin-bottom: 14px;
+}
+.admin-subtitle {
+  margin: 16px 0 10px;
+  font-size: 15px;
+}
+.admin-lines,
+.admin-bars {
+  margin: 0;
+  padding: 0;
+}
+.admin-lines li {
+  display: grid;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--sep);
+}
+.admin-lines li:last-child {
+  border-bottom: 0;
+}
+.admin-lines .small {
+  margin-top: 2px;
+}
+.admin-bars li {
+  display: grid;
+  grid-template-columns: 64px 1fr 48px;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  font-size: 14px;
+}
+.admin-bars .num {
+  text-align: right;
+}
+.admin-bar span {
+  display: block;
+  height: 8px;
+  min-width: 2px;
+  border-radius: 4px;
+  background: var(--accent);
 }
 
 /* Petits écrans (hauteur sous 800 px) : espacements resserrés dans la feuille « + » pour tenir davantage à l'écran. */

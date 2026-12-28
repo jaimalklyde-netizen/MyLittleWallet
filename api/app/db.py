@@ -6,13 +6,20 @@ Le schéma évolue par ajout de colonnes (migrate_schema) : pas d'Alembic à ce 
 
 from __future__ import annotations
 
+import logging
 import os
+import threading
+from collections.abc import Callable
 from datetime import datetime
 
 from sqlalchemy import JSON, DateTime, Integer, String, Text, create_engine, inspect, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
+
+
+logger = logging.getLogger("mlw.db")
 
 
 class Base(DeclarativeBase):
@@ -208,3 +215,29 @@ def make_engine(url: str) -> Engine:
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     migrate_schema(engine)
     return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+def make_resilient_session_factory(engine: Engine) -> Callable[[], Session]:
+    """Fabrique de sessions qui accepte une base injoignable au démarrage (quota Neon dépassé, par exemple).
+
+    Le schéma est vérifié à la première connexion réussie : le serveur démarre, répond 503 sur les routes qui lisent
+    la base, puis reprend seul dès qu'elle revient.
+    """
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    lock = threading.Lock()
+    ready = False
+
+    def open_session() -> Session:
+        nonlocal ready
+        if not ready:
+            with lock:
+                if not ready:
+                    migrate_schema(engine)
+                    ready = True
+        return factory()
+
+    try:
+        open_session().close()
+    except OperationalError:
+        logger.warning("base injoignable au démarrage : nouvel essai à la prochaine requête")
+    return open_session

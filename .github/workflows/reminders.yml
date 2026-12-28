@@ -1,10 +1,10 @@
-# Rappels d'inactivité : appel horaire de la route protégée. Le serveur n'envoie qu'une fois par 24 h et par compte.
+# Rappels d'inactivité : appel de secours toutes les 6 heures (le serveur vérifie déjà toutes les 3 heures ; chaque appel réveille la base). Le serveur n'envoie qu'une fois par 24 h et par compte.
 # Le secret CRON_SECRET doit être identique à la variable CRON_SECRET du service Render.
 name: Rappels d'inactivité
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:

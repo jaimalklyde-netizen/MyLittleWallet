@@ -14,18 +14,20 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from .admin import admin_metrics
+from .admin import BrevoLog, admin_accounts, admin_metrics, admin_telemetry, email_jobs_list
 from .ai.router import AIRouter, load_models
 from .ai.schemas import validate_assist, validate_name, validate_narration, validate_recommendations
 from .analysis import BudgetFigure, CategoryFigure, MonthFigure, Snapshot, build_report, collect_numbers, days_in, narration_facts
@@ -48,8 +50,8 @@ from .auth import (
     revoke_session,
 )
 from .config import DEFAULT_AI_CONFIG, Settings, load_settings
-from .db import AuthSession, BudgetCopy, Device, EmailJob, MashiaCopy, OtpCode, PushSubscription, SyncEvent, TransactionCopy, make_engine, make_session_factory
-from .email_jobs import process_due, release_held
+from .db import AuthSession, BudgetCopy, Device, EmailJob, MashiaCopy, OtpCode, PushSubscription, SyncEvent, TransactionCopy, make_engine, make_resilient_session_factory
+from .email_jobs import QueueClock, process_due, release_held
 from .mail import EmailError, format_gnf, is_valid_address, render_document, render_otp, safe_filename, send_brevo
 from .push import send_web_push
 from .reminders import run_due_reminders, run_profile_reminders, run_reminders
@@ -61,11 +63,13 @@ logger = logging.getLogger("mlw.api")
 
 EMAIL_PROCESS_SECONDS = 60
 # Rappels d'inactivité : vérifiés par le serveur lui-même (le planning GitHub saute des créneaux).
-REMINDER_CHECK_SECONDS = 1800
+# Chaque passage réveille la base au moins 5 minutes : toutes les 3 heures suffit pour un rappel par jour.
+REMINDER_CHECK_SECONDS = 3 * 3600
+DATABASE_RETRY = timedelta(minutes=15)  # base injoignable : délai avant de relire la file d'emails
 HEALTH_CHECK_SECONDS = 600
 # Compatibilité avec les interfaces web (voir web/src/lib/versions.ts et ANDROID.md).
 # API_LEVEL augmente avec chaque fonction dont l'interface dépend ; MIN_WEB_LEVEL, quand une ancienne interface ne marche plus.
-API_LEVEL = 1
+API_LEVEL = 2
 MIN_WEB_LEVEL = 1
 
 SYNC_LIMIT = (120, 60.0)  # appels par minute et par compte
@@ -269,7 +273,8 @@ def create_app(
     clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
-    session_factory: sessionmaker[Session] = make_session_factory(make_engine(settings.database_url))
+    session_factory: Callable[[], Session] = make_resilient_session_factory(make_engine(settings.database_url))
+    queue_clock = QueueClock()
     client = httpx.AsyncClient(transport=transport) if transport else httpx.AsyncClient()
     models = load_models(settings.ai_config_path or DEFAULT_AI_CONFIG)
     router = AIRouter(models, settings.ai_keys, client, **({"clock": clock} if clock else {}))
@@ -292,6 +297,7 @@ def create_app(
             await run_due_reminders(session, _utcnow(), send_push_now)
             await run_profile_reminders(session, _utcnow(), send_push_now)
             session.commit()
+            queue_clock.refresh(session)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -309,22 +315,38 @@ def create_app(
             await client.aclose()
 
     async def _run_email_queue() -> None:
-        with session_factory() as session:
-            await process_due(session, client, settings, _utcnow())
-            session.commit()
+        now = _utcnow()
+        if not queue_clock.is_due(now):
+            return  # rien à envoyer : la base reste en veille
+        try:
+            with session_factory() as session:
+                await process_due(session, client, settings, now)
+                session.commit()
+                queue_clock.refresh(session)
+        except OperationalError:
+            queue_clock.postpone(now + DATABASE_RETRY)
+            raise
 
     app = FastAPI(title="MyLittleWallet API", version="4.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.session_factory = session_factory
     app.state.router = router
     app.state.limiter = limiter
+    app.state.queue_clock = queue_clock
+    app.state.run_email_queue = _run_email_queue
+    brevo_log = BrevoLog(client, settings.brevo_api_key)
+
+    @app.exception_handler(OperationalError)
+    async def database_down(_: Request, __: OperationalError) -> JSONResponse:
+        """Base injoignable : réponse claire (et lisible par le navigateur, CORS compris), sans détail technique."""
+        return JSONResponse(status_code=503, content={"detail": "Base de données indisponible", "code": "database"})
 
     if settings.origins:
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.origins,
             allow_methods=["GET", "POST", "PUT"],
-            allow_headers=["Authorization", "X-Device-Token", "Content-Type"],
+            allow_headers=["Authorization", "X-Device-Token", "X-Admin-Key", "Content-Type"],
         )
 
     def get_principal(
@@ -366,6 +388,19 @@ def create_app(
         if not principal.is_admin:
             raise HTTPException(status_code=403, detail="Accès réservé à l'administrateur")
         return principal
+
+    def require_viewer(
+        request: Request,
+        authorization: str | None = Header(default=None),
+        x_admin_key: str | None = Header(default=None),
+    ) -> None:
+        """Lecture du tableau de bord : clé du lien personnel (sans lire la base), ou session de l'administrateur."""
+        cfg: Settings = request.app.state.settings
+        if x_admin_key is not None:
+            if cfg.admin_view_enabled and hmac.compare_digest(x_admin_key.encode(), cfg.admin_view_key.encode()):
+                return
+            raise HTTPException(status_code=401, detail="Lien d'accès refusé")
+        require_admin(get_principal(request, authorization, None))
 
     # ---- Comptes : connexion par code reçu par email ----
 
@@ -501,6 +536,7 @@ def create_app(
             result = apply_events(session, body.events, now, principal.user_id)
             await process_due(session, client, settings, now)
             session.commit()
+            queue_clock.refresh(session)
         if result.accepted:
             mirror.schedule(principal.user_id, principal.email)
         return {"accepted": result.accepted, "rejected": result.rejected, "serverTime": now.isoformat() + "Z"}
@@ -513,6 +549,7 @@ def create_app(
             release_held(session, principal.user_id, now)
             data = pull_rows(session, principal.user_id)
             session.commit()
+            queue_clock.refresh(session)
         return {**data, "serverTime": now.isoformat() + "Z"}
 
     @app.put("/v1/sync/profile")
@@ -765,12 +802,35 @@ def create_app(
             stats["profil"] = (await run_profile_reminders(session, now, push_sender))["comptes"]
             stats["envoyes"] = await process_due(session, client, cfg, now)  # les emails prêts partent tout de suite
             session.commit()
+            queue_clock.refresh(session)
         return stats
 
     @app.get("/v1/admin/metrics")
-    async def admin_stats(request: Request, principal: Principal = Depends(require_admin)) -> dict[str, Any]:
+    async def admin_stats(request: Request, _: None = Depends(require_viewer)) -> dict[str, Any]:
         with request.app.state.session_factory() as session:
             return admin_metrics(session, request.app.state.settings, request.app.state.router.status(), _utcnow(), APP_STARTED_AT)
+
+    @app.get("/v1/admin/data")
+    async def admin_data(request: Request, _: None = Depends(require_viewer)) -> dict[str, Any]:
+        """Toutes les données de tous les comptes, et l'activité du serveur. Lecture seule."""
+        now = _utcnow()
+        with request.app.state.session_factory() as session:
+            return {
+                "serverTime": now.isoformat(timespec="seconds") + "Z",
+                "comptes": admin_accounts(session, now),
+                "telemetrie": admin_telemetry(session, now),
+            }
+
+    @app.get("/v1/admin/emails")
+    async def admin_emails(request: Request, _: None = Depends(require_viewer)) -> dict[str, Any]:
+        """Emails de MyLittleWallet : file du serveur et journal Brevo. Le journal reste lisible quand la base est arrêtée."""
+        jobs: list[dict[str, Any]] | None
+        try:
+            with request.app.state.session_factory() as session:
+                jobs = email_jobs_list(session)
+        except OperationalError:
+            jobs = None
+        return {"file": jobs, "brevo": await brevo_log.read()}
 
     return app
 
