@@ -102,7 +102,6 @@ try {
   adb('reverse', 'tcp:4173', 'tcp:4173');
 
   // ---- Version 1 ----
-  // Émulateur lent : la fenêtre « Pixel Launcher ne répond pas » couvrirait l'écran testé. Notre application, elle, reste contrôlée.
   adb('install', v1);
   const before = packageInfo();
   let page = await launch();
