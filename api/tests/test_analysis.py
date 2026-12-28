@@ -189,7 +189,7 @@ def test_analysis_uses_the_ai_wording_when_its_numbers_match() -> None:
     h = ai_harness(lambda request: chat_reply(json.dumps(narration, ensure_ascii=False)))
     with h.client:
         token = new_token()
-        assert h.client.post("/v1/device/register", headers=h.auth(token)).status_code == 200
+        h.register(token)
         analysis = h.client.post("/v1/analysis", json=BODY, headers=h.auth(token)).json()["analysis"]
     assert analysis["source"] == "ia"
     assert analysis["summary"].startswith("Les entrées")
@@ -201,7 +201,7 @@ def test_analysis_falls_back_when_the_ai_invents_a_figure() -> None:
     h = ai_harness(lambda request: chat_reply(json.dumps(narration, ensure_ascii=False)))
     with h.client:
         token = new_token()
-        h.client.post("/v1/device/register", headers=h.auth(token))
+        h.register(token)
         analysis = h.client.post("/v1/analysis", json=BODY, headers=h.auth(token)).json()["analysis"]
     assert analysis["source"] == "calcul"
     assert "9 999 999" not in analysis["summary"]
@@ -211,7 +211,7 @@ def test_analysis_survives_an_ai_outage() -> None:
     h = ai_harness(lambda request: httpx.Response(500, json={"error": "panne"}))
     with h.client:
         token = new_token()
-        h.client.post("/v1/device/register", headers=h.auth(token))
+        h.register(token)
         body = h.client.post("/v1/analysis", json=BODY, headers=h.auth(token)).json()
     assert body["available"] is True
     assert body["analysis"]["source"] == "calcul"

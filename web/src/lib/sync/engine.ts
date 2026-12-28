@@ -93,9 +93,16 @@ export function requestSync(options: { pull?: boolean } = {}): Promise<void> {
   if (!running) {
     running = runSync().finally(() => {
       running = undefined;
+      void sendLateEntries();
     });
   }
   return running;
+}
+
+// Saisie faite pendant la lecture du serveur, donc après la vidange de la file : elle part tout de suite.
+async function sendLateEntries(): Promise<void> {
+  if (snapshot.status !== 'idle') return; // échec : une relance est déjà programmée
+  if ((await db.outbox.where('status').equals('pending').count()) > 0) void requestSync();
 }
 
 async function runSync(): Promise<void> {

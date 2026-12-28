@@ -63,15 +63,6 @@ class AuthSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class Device(Base):
-    """Ancien jeton d'appareil (v1, un seul appareil). Gardé pour les anciens clients ; il appartient au compte propriétaire."""
-
-    __tablename__ = "devices"
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    token_hash: Mapped[str] = mapped_column(String(128), unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime)
-
-
 class SyncEvent(Base):
     """Événements déjà reçus : une relance du téléphone ne crée jamais de doublon."""
 
@@ -84,7 +75,8 @@ class SyncEvent(Base):
 
 class TransactionCopy(Base):
     __tablename__ = "transactions_copy"
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    # 64 : une opération récurrente porte « rec-<uuid>-AAAA-MM » (48 caractères).
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str | None] = mapped_column(String(36), index=True, nullable=True)
     date: Mapped[str] = mapped_column(String(10), index=True)
     updated_at: Mapped[str] = mapped_column(String(40))
@@ -177,11 +169,11 @@ class PushSubscription(Base):
 
 # Colonnes ajoutées après la première version : (table, colonne). Ajoutées si absentes.
 # Les colonnes « user_id » sont nullables : les lignes d'origine appartiennent au compte propriétaire (voir auth.ensure_owner).
-_WIDENED = {("budgets_copy", "id"): 160, ("email_jobs", "id"): 200}
+_WIDENED = {("budgets_copy", "id"): 160, ("email_jobs", "id"): 200, ("transactions_copy", "id"): 64}
 
 
 def migrate_schema(engine: Engine) -> None:
-    """Crée les nouvelles tables, ajoute les colonnes manquantes, élargit deux identifiants (PostgreSQL)."""
+    """Crée les nouvelles tables, ajoute les colonnes manquantes, élargit certains identifiants (PostgreSQL)."""
     Base.metadata.create_all(engine)
     inspector = inspect(engine)
     dialect = engine.dialect.name

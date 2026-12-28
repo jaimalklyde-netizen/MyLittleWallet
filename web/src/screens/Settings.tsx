@@ -13,6 +13,7 @@ import { getSyncSnapshot, subscribeSync, type SyncSnapshot } from '../lib/sync/e
 import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
+import { LogoutWarning } from '../ui/LogoutWarning';
 import { createBackup, parseBackup, restoreBackup } from '../lib/backup';
 import { saveFile } from '../lib/documents';
 import { isNativeApp } from '../lib/native';
@@ -301,6 +302,7 @@ export function Settings() {
               Vos données, votre compte et vos réglages restent sur cet appareil. À la prochaine connexion, vous reprenez là où
               vous vous êtes arrêtée.
             </p>
+            <LogoutWarning />
             <div className="onboarding-actions">
               <button type="button" className="btn-danger" disabled={loggingOut} onClick={() => void signOut()}>
                 {loggingOut ? 'Déconnexion…' : 'Oui, me déconnecter'}
@@ -462,7 +464,7 @@ function BackupCard() {
       <h2 id="backup-title" className="section-title">
         Sauvegarde
       </h2>
-      <p className="muted">Un fichier avec toutes tes données. La restauration ajoute ce qui manque, sans rien effacer.</p>
+      <p className="muted">Un fichier avec toutes tes données : mouvements, réglages, opérations récurrentes et photos de reçus. La restauration ajoute ce qui manque, sans rien effacer.</p>
       <button type="button" className="btn-secondary" onClick={() => void download()}>
         Télécharger une sauvegarde
       </button>

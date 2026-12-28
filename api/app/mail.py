@@ -207,9 +207,13 @@ async def send_brevo(
             json=payload,
             timeout=15.0,
         )
+    except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
+        raise EmailError("reseau") from exc  # rien n'est parti
     except httpx.HTTPError as exc:
-        raise EmailError("reseau") from exc
+        raise EmailError("reponse_perdue") from exc  # Brevo a peut-être accepté l'email
     if response.status_code >= 300:
+        if "not_enough_credits" in response.text:
+            raise EmailError("quota")
         raise EmailError(f"http_{response.status_code}")
     try:
         return str(response.json().get("messageId", ""))

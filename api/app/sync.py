@@ -40,7 +40,7 @@ class EventEnvelope(BaseModel):
 
 
 class TransactionPayload(BaseModel):
-    id: str = Field(min_length=1, max_length=36)
+    id: str = Field(min_length=1, max_length=64)
     type: Literal["depense", "entree", "transfert"]
     amount: int = Field(ge=0, le=MAX_AMOUNT)
     motif: str = Field(default="", max_length=200)
@@ -69,7 +69,7 @@ class BudgetPayload(BaseModel):
 
 
 class ReceiptData(BaseModel):
-    transactionId: str = Field(min_length=1, max_length=36)
+    transactionId: str = Field(min_length=1, max_length=64)
     date: str = Field(pattern=DATE_PATTERN)
     time: str = Field(default="00:00", max_length=5)
     label: str = Field(default="", max_length=200)

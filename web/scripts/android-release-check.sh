@@ -18,6 +18,13 @@ close_launcher_dialog() {
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2)) < /dev/null || true
 }
 
+# Sortie lue en entier avant la recherche : « adb | grep -m1 » peut couper adb et faire échouer un contrôle réussi.
+first_install() {
+  local dump
+  dump=$(adb shell dumpsys package "$pkg")
+  grep -m1 firstInstallTime <<< "$dump"
+}
+
 start_app() {
   adb shell am force-stop "$pkg"
   adb shell am start -W -n "$pkg/.MainActivity"
@@ -29,10 +36,11 @@ if [ -n "$previous" ]; then
   adb install "$previous"
   adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
   start_app
-  first=$(adb shell dumpsys package "$pkg" | grep -m1 firstInstallTime)
+  first=$(first_install)
   adb install -r "$new"
-  [ "$first" = "$(adb shell dumpsys package "$pkg" | grep -m1 firstInstallTime)" ]
-  adb shell dumpsys package "$pkg" | grep -q 'POST_NOTIFICATIONS: granted=true'
+  [ "$first" = "$(first_install)" ] || { echo "ECHEC : l'application a été réinstallée au lieu d'être mise à jour"; exit 1; }
+  dump=$(adb shell dumpsys package "$pkg")
+  grep -q 'POST_NOTIFICATIONS: granted=true' <<< "$dump" || { echo "ECHEC : permission perdue"; exit 1; }
   echo "OK : mise à jour par-dessus la version publiée, permission conservée"
 else
   adb install "$new"

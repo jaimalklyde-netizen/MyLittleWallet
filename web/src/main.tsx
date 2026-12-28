@@ -10,6 +10,7 @@ import { Sentry, startMonitoring } from './lib/monitoring';
 import { handleBackButton, isNativeApp } from './lib/native';
 import { refreshNativePermission } from './lib/notify';
 import { captureAdminKey } from './lib/admin';
+import { reloadWhenIdle } from './lib/reload';
 
 // Avant tout le reste : la clé du lien personnel quitte l'adresse avant le démarrage du suivi des erreurs.
 captureAdminKey();
@@ -17,7 +18,7 @@ startMonitoring();
 
 applyTheme(readThemePref());
 watchSystemTheme();
-registerSW({ immediate: true });
+registerSW({ immediate: true, onNeedReload: reloadWhenIdle });
 void requestPersistentStorage();
 void seedIfEmpty().catch((err: unknown) => console.error('Initialisation des données', err));
 

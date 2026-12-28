@@ -4,7 +4,7 @@ name: Application Android
 
 on:
   pull_request:
-    paths: &native
+    paths:
       - 'web/android/**'
       - 'web/native-shell/**'
       - 'web/capacitor.config.ts'
@@ -12,7 +12,11 @@ on:
       - '.github/workflows/android.yml'
   push:
     branches: [main]
-    paths: *native
+    # Publication : seulement ce qui change l'APK (un changement de test ne doit pas proposer une mise à jour).
+    paths:
+      - 'web/android/**'
+      - 'web/native-shell/**'
+      - 'web/capacitor.config.ts'
   workflow_dispatch:
     inputs:
       bump:
@@ -124,6 +128,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUMP: ${{ inputs.bump || 'patch' }}
         run: |
+          set -o pipefail
           last=$(gh release list --limit 200 --json tagName --jq '.[].tagName | select(test("^android-v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sed 's/^android-v//' | sort -V | tail -1)
           if [ -z "$last" ]; then
             next=1.0.0
@@ -167,9 +172,10 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
           # La clé ne doit jamais changer : son empreinte publique est enregistrée dans le dépôt.
           grep -qi "certificate SHA-256 digest: $(cat web/android/signing-cert.sha256)" cert.txt
-          "$tools/aapt2" dump badging "$apk" | tee badging.txt | head -1
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          head -1 badging.txt
           grep -q "package: name='com.mylittlewallet.app' versionCode='$code' versionName='$VERSION'" badging.txt
-          ! grep -q application-debuggable badging.txt
+          if grep -q application-debuggable badging.txt; then echo "APK débogable : publication refusée."; exit 1; fi
           # Adresse de production, débogage de la WebView coupé.
           unzip -p "$apk" assets/capacitor.config.json > config.json
           jq -e '.server.url == "https://mylittlewallet.pages.dev" and .server.cleartext == false and .android.webContentsDebuggingEnabled == false' config.json

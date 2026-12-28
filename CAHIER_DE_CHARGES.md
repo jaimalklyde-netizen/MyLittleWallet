@@ -296,7 +296,7 @@ Principe : l'appareil est l'espace de travail, le serveur est la copie de sécur
   4. trier par priorité, puis par latence moyenne observée.
 - Quota dépassé (erreur 429 ou message de quota) : bascule immédiate vers le modèle suivant. Le modèle reste écarté jusqu'à la réinitialisation de son quota, ou une heure par défaut.
 - Disjoncteur : trois échecs consécutifs écartent un modèle pendant 10 minutes. Un test de contrôle le remet ensuite en service.
-- Contrôle de santé : un appel léger toutes les 10 minutes, quand le serveur est actif.
+- Contrôle de santé : toutes les 10 minutes, un appel léger aux seuls modèles mis à l'écart après des échecs (le quota gratuit reste pour l'usage réel).
 - Cache : une requête identique (après normalisation) renvoie la réponse mise en cache pendant 24 heures.
 - Sortie structurée : toute réponse doit respecter un schéma JSON. Sinon, nouvel essai avec un autre modèle, puis repli sur l'analyseur local.
 - Repli final : si aucun modèle n'est disponible, l'application le dit simplement (« Assistant IA indisponible pour l'instant. La saisie reste possible. ») et continue de fonctionner.

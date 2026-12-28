@@ -48,23 +48,14 @@ def test_routes_refuse_without_token(harness: Harness) -> None:
 
 
 def test_routes_refuse_malformed_token(harness: Harness) -> None:
-    response = harness.client.post("/v1/sync/events", json={"events": []}, headers={"X-Device-Token": "court"})
+    response = harness.client.post("/v1/sync/events", json={"events": []}, headers={"Authorization": "Bearer court"})
     assert response.status_code == 401
 
 
 def test_unconfigured_server_answers_503() -> None:
     h = build(make_settings(device_token_pepper=""))
     with h.client:
-        assert h.client.post("/v1/device/register", headers={"X-Device-Token": new_token()}).status_code == 503
-
-
-def test_only_one_device_is_allowed(registered: tuple[Harness, str]) -> None:
-    harness, token = registered
-    assert harness.client.post("/v1/device/register", headers=harness.auth(token)).status_code == 200
-    intrus = new_token()
-    response = harness.client.post("/v1/device/register", headers=harness.auth(intrus))
-    assert response.status_code == 403
-    assert harness.client.get("/v1/sync/status", headers=harness.auth(intrus)).status_code == 403
+        assert h.client.get("/v1/sync/pull", headers=h.auth(new_token())).status_code == 503
 
 
 def test_sync_is_idempotent_on_event_id(registered: tuple[Harness, str]) -> None:
@@ -211,3 +202,21 @@ def test_unknown_unit_is_rejected(registered: tuple[Harness, str]) -> None:
     response = harness.client.post("/v1/sync/events", json={"events": [event]}, headers=harness.auth(token)).json()
     assert response["accepted"] == []
     assert response["rejected"][0]["id"] == event["id"]
+
+
+def test_legacy_device_token_gives_no_access(harness: Harness) -> None:
+    """L'ancien enregistrement d'appareil donnait le compte propriétaire au premier venu : il n'existe plus."""
+    legacy = {"X-Device-Token": new_token()}
+    assert harness.client.post("/v1/device/register", headers=legacy).status_code == 404
+    assert harness.client.get("/v1/sync/pull", headers=legacy).status_code == 401
+
+
+def test_recurring_occurrence_id_is_accepted(registered: tuple[Harness, str]) -> None:
+    """Identifiant créé par web/src/lib/finance.ts (occurrenceId) : 48 caractères."""
+    harness, token = registered
+    tx_id = f"rec-{uuid.uuid4()}-2026-12"
+    event = tx_event(tx_id)
+    body = harness.client.post("/v1/sync/events", json={"events": [event]}, headers=harness.auth(token)).json()
+    assert body["accepted"] == [event["id"]] and body["rejected"] == []
+    pulled = harness.client.get("/v1/sync/pull", headers=harness.auth(token)).json()
+    assert [row["id"] for row in pulled["transactions"]] == [tx_id]

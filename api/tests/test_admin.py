@@ -58,7 +58,7 @@ def viewer(key: str = KEY) -> dict[str, str]:
 
 def add_entry(h: Harness) -> None:
     token = new_token()
-    assert h.client.post("/v1/device/register", headers=h.auth(token)).status_code == 200
+    h.register(token)
     stamp = "2026-12-20T09:00:00.000Z"
     row = {"id": str(uuid.uuid4()), "type": "depense", "amount": 25000, "motif": "riz", "date": "2026-12-20", "space": "personnel", "createdAt": stamp, "updatedAt": stamp}
     body = {"events": [{"id": str(uuid.uuid4()), "entity": "transaction", "operation": "create", "payload": row, "createdAt": stamp}]}
@@ -174,7 +174,7 @@ def test_an_email_is_sent_once_when_the_phone_syncs_during_the_queue() -> None:
 
     harness = build(make_settings(**SETTINGS), handler=slow_brevo)  # type: ignore[arg-type]
     app, token = harness.client.app, new_token()
-    assert harness.client.post("/v1/device/register", headers=harness.auth(token)).status_code == 200
+    harness.register(token)
     with app.state.session_factory() as session:
         for index in range(4):
             session.add(EmailJob(id=f"u:{index}", kind="receipt", to_address=OWNER, subject=f"s{index}", html="h", status="queued", next_attempt_at=_utcnow(), created_at=_utcnow()))

@@ -1,7 +1,6 @@
 """API MyLittleWallet : comptes, synchronisation, emails, IA, notifications, rappels, tableau de bord.
 
-Authentification : session (en-tête Authorization: Bearer, obtenue par code reçu par email) ;
-l'ancien jeton d'appareil (X-Device-Token) reste accepté et désigne le compte propriétaire.
+Authentification : session (en-tête Authorization: Bearer, obtenue par code reçu par email).
 Sans configuration (DEVICE_TOKEN_PEPPER absent), les routes répondent 503 : le serveur ne sert personne par défaut.
 """
 
@@ -50,12 +49,12 @@ from .auth import (
     revoke_session,
 )
 from .config import DEFAULT_AI_CONFIG, Settings, load_settings
-from .db import AuthSession, BudgetCopy, Device, EmailJob, MashiaCopy, OtpCode, PushSubscription, SyncEvent, TransactionCopy, make_engine, make_resilient_session_factory
+from .db import AuthSession, BudgetCopy, EmailJob, MashiaCopy, OtpCode, PushSubscription, SyncEvent, TransactionCopy, make_engine, make_resilient_session_factory
 from .email_jobs import QueueClock, process_due, release_held
 from .mail import EmailError, format_gnf, is_valid_address, render_document, render_otp, safe_filename, send_brevo
 from .push import send_web_push
 from .reminders import run_due_reminders, run_profile_reminders, run_reminders
-from .security import RateLimiter, hash_token, is_valid_token_format
+from .security import RateLimiter, is_valid_token_format
 from .mirror import SheetsMirror, tabs_from_pull
 from .sync import apply_events, pull_rows, save_profile
 
@@ -348,39 +347,28 @@ def create_app(
             CORSMiddleware,
             allow_origins=settings.origins,
             allow_methods=["GET", "POST", "PUT"],
-            allow_headers=["Authorization", "X-Device-Token", "X-Admin-Key", "Content-Type"],
+            allow_headers=["Authorization", "X-Admin-Key", "Content-Type"],
         )
 
     def get_principal(
         request: Request,
         authorization: str | None = Header(default=None),
-        x_device_token: str | None = Header(default=None),
     ) -> Principal:
-        """Qui appelle : une session (Authorization: Bearer) ou l'ancien jeton d'appareil (compte propriétaire)."""
+        """Qui appelle : une session ouverte par code email (Authorization: Bearer)."""
         cfg: Settings = request.app.state.settings
         if not cfg.auth_enabled:
             raise HTTPException(status_code=503, detail="Serveur non configuré")
-        now = _utcnow()
+        if authorization is None or not authorization.lower().startswith("bearer "):
+            raise HTTPException(status_code=401, detail="Authentification manquante")
+        token = authorization[7:].strip()
+        if not is_valid_token_format(token):
+            raise HTTPException(status_code=401, detail="Session invalide")
         with request.app.state.session_factory() as session:
-            if authorization is not None and authorization.lower().startswith("bearer "):
-                token = authorization[7:].strip()
-                if not is_valid_token_format(token):
-                    raise HTTPException(status_code=401, detail="Session invalide")
-                principal = resolve_session(session, cfg, token, now)
-                session.commit()
-                if principal is None:
-                    raise HTTPException(status_code=401, detail="Session expirée : reconnectez-vous")
-                return principal
-            if not x_device_token or not is_valid_token_format(x_device_token):
-                raise HTTPException(status_code=401, detail="Authentification manquante")
-            device = session.scalar(select(Device))
-            if device is None:
-                raise HTTPException(status_code=401, detail="Appareil non enregistré")
-            if device.token_hash != hash_token(x_device_token, cfg.device_token_pepper):
-                raise HTTPException(status_code=403, detail="Appareil non autorisé")
-            owner = ensure_owner(session, cfg, now)
+            principal = resolve_session(session, cfg, token, _utcnow())
             session.commit()
-            return Principal(user_id=owner.id, email=owner.email, is_admin=is_admin_email(owner.email, cfg))
+        if principal is None:
+            raise HTTPException(status_code=401, detail="Session expirée : reconnectez-vous")
+        return principal
 
     def rate_limit(request: Request, scope: str, limit: tuple[int, float], principal: Principal) -> None:
         if not request.app.state.limiter.allow(f"{scope}:{principal.user_id}", limit[0], limit[1]):
@@ -402,7 +390,7 @@ def create_app(
             if cfg.admin_view_enabled and hmac.compare_digest(x_admin_key.encode(), cfg.admin_view_key.encode()):
                 return
             raise HTTPException(status_code=401, detail="Lien d'accès refusé")
-        require_admin(get_principal(request, authorization, None))
+        require_admin(get_principal(request, authorization))
 
     # ---- Comptes : connexion par code reçu par email ----
 
@@ -506,28 +494,7 @@ def create_app(
     async def me(principal: Principal = Depends(get_principal)) -> dict[str, Any]:
         return {"email": principal.email, "isAdmin": principal.is_admin}
 
-    # ---- Appareil (ancien jeton) et synchronisation ----
-
-    @app.post("/v1/device/register")
-    async def register(request: Request, x_device_token: str | None = Header(default=None)) -> dict[str, bool]:
-        """Ancien enregistrement d'appareil (un seul appareil). Conservé pour les anciens clients."""
-        cfg: Settings = request.app.state.settings
-        if not cfg.auth_enabled:
-            raise HTTPException(status_code=503, detail="Serveur non configuré")
-        if not x_device_token or not is_valid_token_format(x_device_token):
-            raise HTTPException(status_code=401, detail="Jeton d'appareil manquant")
-        digest = hash_token(x_device_token, cfg.device_token_pepper)
-        with request.app.state.session_factory() as session:
-            device = session.scalar(select(Device))
-            if device is None:
-                session.add(Device(token_hash=digest, created_at=_utcnow()))
-                session.commit()
-                return {"ok": True}
-            owner_digest = device.token_hash
-            session.commit()
-        if owner_digest != digest:
-            raise HTTPException(status_code=403, detail="Un seul appareil principal est autorisé en v1")
-        return {"ok": True}
+    # ---- Synchronisation ----
 
     @app.post("/v1/sync/events")
     async def sync_events(body: SyncBody, request: Request, principal: Principal = Depends(get_principal)) -> dict[str, Any]:

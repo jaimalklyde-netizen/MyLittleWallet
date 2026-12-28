@@ -10,8 +10,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.auth import ensure_owner, open_session
 from app.config import Settings
-from app.main import create_app
+from app.main import _utcnow, create_app
 
 PEPPER = "pepper-de-test-" + "x" * 24
 ORIGIN = "http://localhost:4190"
@@ -28,7 +29,14 @@ class Harness:
     settings: Settings
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"X-Device-Token": token}
+        return {"Authorization": f"Bearer {token}"}
+
+    def register(self, token: str) -> None:
+        """Ouvre une session du compte propriétaire, comme après la saisie du code reçu par email."""
+        with self.client.app.state.session_factory() as session:  # type: ignore[attr-defined]
+            owner = ensure_owner(session, self.settings, _utcnow())
+            open_session(session, owner.id, token, self.settings.device_token_pepper, _utcnow())
+            session.commit()
 
 
 def make_settings(**overrides: str) -> Settings:
@@ -65,6 +73,5 @@ def harness() -> Iterator[Harness]:
 @pytest.fixture
 def registered(harness: Harness) -> tuple[Harness, str]:
     token = new_token()
-    response = harness.client.post("/v1/device/register", headers=harness.auth(token))
-    assert response.status_code == 200
+    harness.register(token)
     return harness, token

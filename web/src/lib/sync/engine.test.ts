@@ -120,6 +120,23 @@ describe('file d’envoi contre serveur simulé', () => {
     expect((await db.profile.get('me'))?.lastSyncAt).toBeDefined();
   });
 
+  it('envoie aussitôt une saisie faite pendant la lecture du serveur', async () => {
+    const accept = (events: { id: string }[]) => jsonResponse({ accepted: events.map((e) => e.id), rejected: [] });
+    const fetchMock = mockServer({ onSync: accept });
+    let late: Promise<string> | undefined;
+    const server = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/v1/sync/pull')) late ??= enqueueEvent('budget', 'upsert', { id: 'global', amount: 1 });
+      await late;
+      return server(url, init);
+    });
+
+    await requestSync({ pull: true });
+
+    await vi.waitFor(async () => expect(await db.outbox.count()).toBe(0));
+    expect(calls(fetchMock, '/v1/sync/events')).toHaveLength(1);
+  });
+
   it('garde les événements en attente quand le réseau tombe, et le dit exactement', async () => {
     const id = await enqueueEvent('budget', 'upsert', { id: 'global', amount: 100000 });
     mockServer({ health: 'down' });

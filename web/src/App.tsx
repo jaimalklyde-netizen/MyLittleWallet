@@ -92,9 +92,14 @@ function Shell() {
   // Application Android : rappels programmés sur le téléphone, recalculés quand les mouvements ou les réglages changent.
   const finance = JSON.stringify(profile?.finance);
   const alertPercent = profile?.alertPercent;
+  const lastMashia = useLiveQuery(async () => {
+    const rows = [...(await db.mashiaSales.toArray()), ...(await db.mashiaPurchases.toArray()), ...(await db.mashiaCharges.toArray())];
+    return rows.reduce((max, row) => (row.updatedAt > max ? row.updatedAt : max), '');
+  }, [], undefined);
   useEffect(() => {
-    if (onboarded && signedIn && transactions !== undefined) void refreshReminders();
-  }, [onboarded, signedIn, transactions, budgetRows, finance, alertPercent, monthlyBudget]);
+    // Après une déconnexion aussi : refreshReminders annule alors les rappels déjà programmés.
+    if (onboarded && transactions !== undefined && lastMashia !== undefined) void refreshReminders();
+  }, [onboarded, signedIn, transactions, lastMashia, budgetRows, finance, alertPercent, monthlyBudget]);
 
   const [sheet, setSheet] = useState<{ open: boolean; transaction?: Transaction; space?: OperationSpace }>({ open: false });
   const [assistantOpen, setAssistantOpen] = useState(false);
