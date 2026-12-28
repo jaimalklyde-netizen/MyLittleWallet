@@ -7,6 +7,8 @@ import { applyTheme, readThemePref, watchSystemTheme } from './theme';
 import { seedIfEmpty } from './seed';
 import { requestPersistentStorage } from './persist';
 import { Sentry, startMonitoring } from './lib/monitoring';
+import { handleBackButton, isNativeApp } from './lib/native';
+import { refreshNativePermission } from './lib/notify';
 
 startMonitoring();
 
@@ -15,6 +17,13 @@ watchSystemTheme();
 registerSW({ immediate: true });
 void requestPersistentStorage();
 void seedIfEmpty().catch((err: unknown) => console.error('Initialisation des données', err));
+
+// Application Android : l'état réel de l'autorisation est lu avant le premier affichage (une seconde au plus),
+// pour ne jamais redemander une permission déjà accordée.
+if (isNativeApp()) {
+  handleBackButton();
+  await Promise.race([refreshNativePermission().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 1_000))]);
+}
 
 // React 19 : les erreurs de rendu remontent à Sentry (sans effet tant que le DSN n'est pas défini).
 createRoot(document.getElementById('root')!, {

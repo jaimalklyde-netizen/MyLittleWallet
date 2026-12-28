@@ -1,0 +1,64 @@
+apply plugin: 'com.android.application'
+
+// ---- Version native ----
+// Une seule source : -PversionName=X.Y.Z (fournie par la release). versionCode en découle : X*10000 + Y*100 + Z.
+def nativeVersion = (project.findProperty('versionName') ?: '0.0.1').toString()
+def versionParts = nativeVersion =~ /^(\d{1,4})\.(\d{1,2})\.(\d{1,2})$/
+if (!versionParts.matches()) {
+    throw new GradleException("versionName invalide : ${nativeVersion}. Format attendu : X.Y.Z, avec Y et Z de 0 à 99.")
+}
+def nativeCode = versionParts[0][1].toInteger() * 10000 + versionParts[0][2].toInteger() * 100 + versionParts[0][3].toInteger()
+
+// ---- Signature ----
+// Le keystore reste hors du dépôt : chemin et mots de passe viennent de l'environnement (secrets GitHub ou poste local).
+def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+
+android {
+    namespace = "com.mylittlewallet.app"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        // Définitif : le changer créerait une autre application, sans les données de la première.
+        applicationId "com.mylittlewallet.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode nativeCode
+        versionName nativeVersion
+        aaptOptions {
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile file(keystorePath)
+                storeType 'PKCS12'
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+}
+
+// Pas de keystore : la release s'arrête. Aucune clé temporaire n'est créée à la place.
+gradle.taskGraph.whenReady { graph ->
+    if (!keystorePath && graph.allTasks.any { it.name == 'packageRelease' }) {
+        throw new GradleException('ANDROID_KEYSTORE_PATH absent : une release doit être signée avec la clé permanente (voir ANDROID.md).')
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:$rootProject.ext.androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$rootProject.ext.androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$rootProject.ext.coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

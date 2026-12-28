@@ -1,6 +1,8 @@
 // Installation sur l'écran d'accueil : détection de l'application installée et invite d'installation Android.
 // Sur iPhone, aucune invite n'existe : il faut passer par le bouton Partager de Safari (guide affiché à l'entrée).
 
+import { isNativeApp } from './native';
+
 export type MobilePlatform = 'ios' | 'android' | 'other';
 
 interface InstallPromptEvent extends Event {
@@ -44,6 +46,7 @@ export async function promptInstall(): Promise<boolean> {
 
 export function isInstalled(): boolean {
   if (typeof window === 'undefined') return false;
+  if (isNativeApp()) return true;
   const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   return iosStandalone || window.matchMedia?.('(display-mode: standalone)').matches === true;
 }

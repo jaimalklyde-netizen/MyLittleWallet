@@ -96,6 +96,13 @@ Référence fonctionnelle : [CAHIER_DE_CHARGES.md](CAHIER_DE_CHARGES.md). Ce fic
 - Traité : reprise unique des mouvements créés avant la phase 4 (`web/src/lib/sync/legacy.ts`, drapeau `profile.legacyOutboxDone`). Les événements rejetés par le serveur sont rejoués, cinq fois au plus (`requeueRejected`, `web/src/lib/sync/engine.ts`).
 - Ouvert, choix délibéré : hors mode serveur (`VITE_API_URL` vide), la file garde les événements en attente jusqu'à l'ajout d'un serveur. Les borner supprimerait des données non envoyées ; ce n'est pas fait.
 
+## Application Android (décembre 2026)
+
+- Capacitor charge l'interface distante (`server.url`). La documentation de Capacitor réserve cette option au développement ; elle est retenue ici car l'APK est diffusé hors Google Play et l'interface doit évoluer sans nouvel APK. Le service worker assure le hors ligne.
+- Notifications locales plutôt que Firebase : pas de compte ni de service de plus, et les rappels arrivent sans réseau.
+- Pas de permission d'installer des applications : le navigateur télécharge l'APK, Android demande la confirmation.
+- Sauvegarde Android désactivée (`allowBackup=false`) : la session du compte ne part pas chez Google.
+
 ## Idées v2 (hors phase 0)
 
 - Transcription vocale côté serveur si le moteur du navigateur ne suffit pas.

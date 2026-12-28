@@ -63,6 +63,11 @@ EMAIL_PROCESS_SECONDS = 60
 # Rappels d'inactivité : vérifiés par le serveur lui-même (le planning GitHub saute des créneaux).
 REMINDER_CHECK_SECONDS = 1800
 HEALTH_CHECK_SECONDS = 600
+# Compatibilité avec les interfaces web (voir web/src/lib/versions.ts et ANDROID.md).
+# API_LEVEL augmente avec chaque fonction dont l'interface dépend ; MIN_WEB_LEVEL, quand une ancienne interface ne marche plus.
+API_LEVEL = 1
+MIN_WEB_LEVEL = 1
+
 SYNC_LIMIT = (120, 60.0)  # appels par minute et par compte
 AI_LIMIT = (30, 3600.0)  # appels par heure et par compte
 AI_RECOMMENDATION_LIMIT = (10, 3600.0)
@@ -643,6 +648,9 @@ def create_app(
         rt: AIRouter = request.app.state.router
         return {
             "ok": True,
+            # Compatibilité (web/src/lib/versions.ts) : niveau du serveur, et plus ancienne interface acceptée.
+            "apiLevel": API_LEVEL,
+            "minWebLevel": MIN_WEB_LEVEL,
             "auth": cfg.auth_enabled,
             "features": {
                 "email": cfg.email_enabled,
