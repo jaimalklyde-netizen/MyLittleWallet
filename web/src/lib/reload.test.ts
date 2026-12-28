@@ -20,6 +20,13 @@ describe('nouvelle version web', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('recharge tout de suite si rien n’est en cours', () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
+    reloadWhenIdle();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  // En dernier : la date de saisie reste en mémoire dans le module.
   it('attend aussi après une saisie dans la page, même sans focus', () => {
     vi.useFakeTimers();
     const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
@@ -28,12 +35,6 @@ describe('nouvelle version web', () => {
     vi.advanceTimersByTime(60_000);
     expect(reload).not.toHaveBeenCalled();
     vi.advanceTimersByTime(3 * 60_000);
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it('recharge tout de suite si rien n’est en cours', () => {
-    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
-    reloadWhenIdle();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 });
