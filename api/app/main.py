@@ -275,6 +275,8 @@ def create_app(
     settings = settings or load_settings()
     session_factory: Callable[[], Session] = make_resilient_session_factory(make_engine(settings.database_url))
     queue_clock = QueueClock()
+    # Un seul traitement d'emails et de rappels à la fois : deux passages simultanés enverraient deux fois le même email.
+    mail_lock = asyncio.Lock()
     client = httpx.AsyncClient(transport=transport) if transport else httpx.AsyncClient()
     models = load_models(settings.ai_config_path or DEFAULT_AI_CONFIG)
     router = AIRouter(models, settings.ai_keys, client, **({"clock": clock} if clock else {}))
@@ -292,7 +294,7 @@ def create_app(
         return await run_in_threadpool(send_web_push, subscription, payload, settings.vapid_private_key, settings.vapid_subject)
 
     async def _run_reminders() -> None:
-        with session_factory() as session:
+        async with mail_lock, _scope(session_factory) as session:
             await run_reminders(session, client, settings, _utcnow(), send_push_now)
             await run_due_reminders(session, _utcnow(), send_push_now)
             await run_profile_reminders(session, _utcnow(), send_push_now)
@@ -319,7 +321,7 @@ def create_app(
         if not queue_clock.is_due(now):
             return  # rien à envoyer : la base reste en veille
         try:
-            with session_factory() as session:
+            async with mail_lock, _scope(session_factory) as session:
                 await process_due(session, client, settings, now)
                 session.commit()
                 queue_clock.refresh(session)
@@ -534,8 +536,10 @@ def create_app(
         with request.app.state.session_factory() as session:
             release_held(session, principal.user_id, now)  # l'appareil est joignable : les emails en attente partent
             result = apply_events(session, body.events, now, principal.user_id)
-            await process_due(session, client, settings, now)
-            session.commit()
+            session.commit()  # avant tout appel réseau : une relance du téléphone ne doit jamais attendre ces lignes
+            if not mail_lock.locked():  # sinon la tâche de fond, prévenue par l'horloge, enverra la suite
+                async with mail_lock:
+                    await process_due(session, client, settings, now)
             queue_clock.refresh(session)
         if result.accepted:
             mirror.schedule(principal.user_id, principal.email)
@@ -796,7 +800,7 @@ def create_app(
             return await run_in_threadpool(send_web_push, subscription, payload, cfg.vapid_private_key, cfg.vapid_subject)
 
         now = _utcnow()
-        with request.app.state.session_factory() as session:
+        async with mail_lock, _scope(request.app.state.session_factory) as session:
             stats = await run_reminders(session, client, cfg, now, push_sender)
             stats["echeances"] = (await run_due_reminders(session, now, push_sender))["comptes"]
             stats["profil"] = (await run_profile_reminders(session, now, push_sender))["comptes"]
@@ -833,6 +837,13 @@ def create_app(
         return {"file": jobs, "brevo": await brevo_log.read()}
 
     return app
+
+
+@asynccontextmanager
+async def _scope(factory: Callable[[], Session]) -> AsyncIterator[Session]:
+    """Session ouverte après l'obtention du verrou, dans la même instruction « async with »."""
+    with factory() as session:
+        yield session
 
 
 async def _periodic(seconds: int, job: Callable[[], Any]) -> None:

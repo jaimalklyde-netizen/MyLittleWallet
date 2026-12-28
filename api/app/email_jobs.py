@@ -132,7 +132,11 @@ class QueueClock:
 
 
 async def process_due(session: Session, client: httpx.AsyncClient, settings: Settings, now: datetime) -> int:
-    """Traite les jobs dont l'heure de tentative est passée. Renvoie le nombre traité."""
+    """Traite les jobs dont l'heure de tentative est passée. Renvoie le nombre traité.
+
+    Chaque envoi est validé aussitôt : aucun verrou de base n'est gardé pendant l'appel suivant à Brevo.
+    Un seul traitement à la fois (verrou tenu par l'appelant, voir main.py), sinon un email partirait deux fois.
+    """
     jobs = session.scalars(
         select(EmailJob)
         .where(EmailJob.status == "queued", EmailJob.next_attempt_at <= now)
@@ -141,4 +145,5 @@ async def process_due(session: Session, client: httpx.AsyncClient, settings: Set
     ).all()
     for job in jobs:
         await attempt_job(session, client, settings, job, now)
+        session.commit()
     return len(jobs)

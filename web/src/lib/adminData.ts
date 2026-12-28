@@ -129,14 +129,19 @@ export function buildSections(data: AccountData): DataSection[] {
   // Les budgets existent sous deux formes : l'enregistrement (récent) remplace l'ancienne copie de même identifiant.
   const recentBudgets = records('budget');
   const known = new Set(recentBudgets.map((record) => record.id));
-  const budgetName = (row: Row) => (row.categoryId ? (names.get(text(row.categoryId)) ?? text(row.categoryId)) : 'Budget mensuel');
+  // Un budget supprimé n'a plus de contenu : sa catégorie se lit dans son identifiant (« cat:<catégorie> »).
+  const budgetName = (id: string, row: Row) => {
+    const categoryId = text(row.categoryId) || (id.startsWith('cat:') ? id.slice(4) : '');
+    return categoryId ? (names.get(categoryId) ?? categoryId) : 'Budget mensuel';
+  };
   const budgets: DataItem[] = [
     ...recentBudgets.map((record) => ({
-      id: record.id, title: budgetName(record.payload), sub: `Modifié le ${formatMoment(record.updatedAt)}`, value: formatGNF(number(record.payload.amount)),
+      id: record.id, title: budgetName(record.id, record.payload), sub: `Modifié le ${formatMoment(record.updatedAt)}`,
+      value: record.payload.amount === undefined ? undefined : formatGNF(number(record.payload.amount)),
       deleted: Boolean(record.deletedAt), fields: recordFields(record),
     })),
     ...data.budgets.filter((row) => !known.has(text(row.id))).map((row) => ({
-      id: text(row.id), title: budgetName(row), sub: 'Ancienne copie', value: formatGNF(number(row.amount)), deleted: false, fields: fields(row, names),
+      id: text(row.id), title: budgetName(text(row.id), row), sub: 'Ancienne copie', value: formatGNF(number(row.amount)), deleted: false, fields: fields(row, names),
     })),
   ];
 
@@ -168,8 +173,8 @@ export function buildSections(data: AccountData): DataSection[] {
     {
       id: 'categories', label: 'Catégories',
       items: categories.map((row) => ({
-        id: text(row.id), title: text(row.name), sub: join(row.kind === 'entree' ? 'Entrée' : 'Dépense', spaceLabel(row.space ?? 'personnel')),
-        deleted: row.active === false, fields: fields(row, names),
+        id: text(row.id), title: text(row.name), sub: join(row.active === false ? 'Archivée' : '', row.kind === 'entree' ? 'Entrée' : 'Dépense', spaceLabel(row.space ?? 'personnel')),
+        deleted: false, fields: fields(row, names),
       })),
     },
     {

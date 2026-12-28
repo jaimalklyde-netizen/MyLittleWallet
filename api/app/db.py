@@ -209,11 +209,16 @@ def make_engine(url: str) -> Engine:
         if path:
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         return create_engine(url, connect_args={"check_same_thread": False})
-    return create_engine(url, pool_pre_ping=True)
+    # Sans délai explicite, psycopg attend 130 s par adresse : le serveur entier serait figé.
+    return create_engine(url, pool_pre_ping=True, connect_args={"connect_timeout": 10})
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
-    migrate_schema(engine)
+    try:
+        migrate_schema(engine)
+    except OperationalError:
+        # Base coupée (quota Neon dépassé, par exemple) : le serveur démarre quand même et reprend dès qu'elle revient.
+        logger.warning("base injoignable au démarrage : schéma non vérifié")
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 

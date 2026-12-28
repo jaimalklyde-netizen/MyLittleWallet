@@ -47,7 +47,8 @@ export function ActivityView({ metrics, telemetry }: { metrics: AdminMetrics | n
                 <li key={index}>
                   <span className="admin-wrap">{code.email}</span>
                   <span className="muted small">
-                    {formatMoment(code.demandeLe)} · {code.usage === 'admin' ? 'tableau de bord' : 'application'} · {code.utilise ? 'utilisé ou remplacé' : 'non utilisé'}
+                    {formatMoment(code.demandeLe)} · {code.usage === 'admin' ? 'tableau de bord' : 'application'} · {code.utilise ? 'utilisé ou remplacé' : 'non utilisé'} ·{' '}
+                    {code.essais} essai(s)
                   </span>
                 </li>
               ))}

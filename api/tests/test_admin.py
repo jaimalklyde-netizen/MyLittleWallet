@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Iterator
 from datetime import timedelta
@@ -103,6 +104,9 @@ def test_emails_keep_only_this_application(h: Harness) -> None:
 def test_receipt_and_alert_subjects_are_recognised_with_any_space() -> None:
     assert is_own_email(event("Reçu REC-20261220-0001 : 25\u00a0000 GNF"))
     assert is_own_email(event("Alerte de budget (2026-12) : Budget mensuel"))
+    for subject in ("Facture FAC-20261202-A1B2C3", "Historique du 02/12/2026", "Analyse du mois : décembre 2026", "Mashia : listes du 01/12/2026 au 31/12/2026"):
+        assert is_own_email(event(subject))
+    assert not is_own_email(event("Facture 12"))
     assert not is_own_email(event("Reçu de paiement"))
     assert group_brevo_events([]) == []
 
@@ -158,3 +162,31 @@ def test_resilient_factory_checks_the_schema_once(monkeypatch: pytest.MonkeyPatc
     factory().close()
     factory().close()
     assert calls == [1]
+
+
+def test_an_email_is_sent_once_when_the_phone_syncs_during_the_queue() -> None:
+    sent: list[str] = []
+
+    async def slow_brevo(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content)["subject"])
+        await asyncio.sleep(0.02)
+        return httpx.Response(201, json={"messageId": "<m>"})
+
+    harness = build(make_settings(**SETTINGS), handler=slow_brevo)  # type: ignore[arg-type]
+    app, token = harness.client.app, new_token()
+    assert harness.client.post("/v1/device/register", headers=harness.auth(token)).status_code == 200
+    with app.state.session_factory() as session:
+        for index in range(4):
+            session.add(EmailJob(id=f"u:{index}", kind="receipt", to_address=OWNER, subject=f"s{index}", html="h", status="queued", next_attempt_at=_utcnow(), created_at=_utcnow()))
+        session.commit()
+
+    async def together() -> int:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as phone:
+            queue = asyncio.create_task(app.state.run_email_queue())
+            await asyncio.sleep(0.03)
+            response = await phone.post("/v1/sync/events", json={"events": []}, headers=harness.auth(token))
+            await queue
+            return response.status_code
+
+    assert asyncio.run(together()) == 200
+    assert sorted(sent) == ["s0", "s1", "s2", "s3"]

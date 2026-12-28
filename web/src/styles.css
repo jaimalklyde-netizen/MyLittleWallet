@@ -1772,6 +1772,14 @@ a.chip {
 .admin-facts dd {
   font-weight: 600;
 }
+.admin-sessions summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
 .admin-total {
   display: flex;
   flex-wrap: wrap;

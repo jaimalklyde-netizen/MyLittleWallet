@@ -57,9 +57,9 @@ export function forgetAdminKey(): void {
 }
 
 /** Accès disponible sur cet appareil, sans rien demander. null : il faut un code. */
-export async function findAdminAccess(): Promise<AdminAccess | null> {
+export async function findAdminAccess({ skipLink = false } = {}): Promise<AdminAccess | null> {
   captureAdminKey();
-  const key = readAdminKey();
+  const key = skipLink ? null : readAdminKey();
   if (key) return { kind: 'link', key };
   const opened = readAdminSession();
   if (opened) return { kind: 'code', token: opened.token };
@@ -68,8 +68,9 @@ export async function findAdminAccess(): Promise<AdminAccess | null> {
   try {
     const me = await apiRequest<{ isAdmin: boolean }>('/v1/auth/me', { token, timeoutMs: LOAD_TIMEOUT_MS });
     return me.isAdmin ? { kind: 'app', token } : null;
-  } catch {
-    return null;
+  } catch (error) {
+    // Base arrêtée ou hors ligne : le tableau de bord s'ouvre et affiche la vraie cause. Le serveur vérifie toujours les droits.
+    return isUnauthorized(error) ? null : { kind: 'app', token };
   }
 }
 

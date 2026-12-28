@@ -160,6 +160,7 @@ BREVO_CACHE_SECONDS = 120.0
 # dont les destinataires sont d'autres personnes : tout ce qui n'est pas reconnu ici est écarté.
 _OWN_SUBJECTS = re.compile(
     r"^(Votre code de connexion MyLittleWallet$|Rappel : aucune saisie depuis 24 heures$|Rappel : échéance demain$"
+    r"|Facture FAC-\d{8}-[0-9A-Z]{1,6}$|Historique du \d|Analyse du mois : |Mashia : listes du \d"
     r"|Rappel : complète ton profil MyLittleWallet$|Reçu REC-\d{8}-\d+ : |Alerte de budget \()"
 )
 

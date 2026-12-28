@@ -61,7 +61,7 @@ test('le lien ouvre toutes les données sans connexion, à 360 px', async ({ pag
 
   await page.getByRole('button', { name: /^second-compte/ }).click();
   await page.getByRole('button', { name: /^Réglages/ }).click();
-  await page.getByText('Finances').click();
+  await page.locator('.admin-list summary', { hasText: 'Finances' }).click();
   await expect(page.locator('.admin-fields', { hasText: 'Moto' })).toBeVisible();
   expect(await overflow(page)).toBe(0);
 
@@ -93,4 +93,15 @@ test('sans lien ni session, rien ne s’affiche', async ({ page }) => {
   await serve(page, true);
   await page.goto('/#/dev/admin');
   await expect(page.getByLabel('Adresse de connexion')).toBeVisible();
+});
+
+test('le lien collé dans la page déjà ouverte suffit', async ({ page }) => {
+  await serve(page, true);
+  await page.goto('/#/dev/admin');
+  await expect(page.getByLabel('Adresse de connexion')).toBeVisible();
+  await page.evaluate((key) => {
+    window.location.hash = `#/dev/admin?cle=${key}`;
+  }, KEY);
+  await expect(page.getByRole('heading', { name: 'premier-compte@example.test' })).toBeVisible();
+  expect(page.url()).not.toContain(KEY);
 });

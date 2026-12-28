@@ -43,37 +43,44 @@ export function AdminDashboard() {
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
   const [problem, setProblem] = useState('');
   const [mailProblem, setMailProblem] = useState('');
+  const [metricsProblem, setMetricsProblem] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const close = useCallback((message: string) => {
-    forgetAdminKey();
+  const close = useCallback((message: string, next: AdminAccess | null = null) => {
     clearAdminSession();
     setData(null);
     setEmails(null);
     setMetrics(null);
     setNotice(message);
-    setAccess(null);
+    setAccess(next);
   }, []);
 
   const refresh = useCallback(
     async (current: AdminAccess) => {
       setBusy(true);
       // Les mails ne dépendent pas de la base : ils s'affichent dès qu'ils arrivent.
-      const mailWork = loadAdminEmails(current).then(
-        (loaded) => {
-          setEmails(loaded);
-          setMailProblem('');
-        },
-        (error: unknown) => setMailProblem(adminErrorMessage(error)),
-      );
+      const readMails = () =>
+        loadAdminEmails(current).then(
+          (loaded) => {
+            setEmails(loaded);
+            setMailProblem('');
+          },
+          (error: unknown) => setMailProblem(adminErrorMessage(error)),
+        );
+      const firstMails = readMails();
       await Promise.race([requestSync().catch(() => undefined), new Promise((resolve) => setTimeout(resolve, LOCAL_SYNC_LIMIT_MS))]);
       const [loadedData, loadedMetrics] = await Promise.allSettled([loadAdminData(current), loadAdminMetrics(current)]);
       if (loadedMetrics.status === 'fulfilled') setMetrics(loadedMetrics.value);
+      setMetricsProblem(loadedMetrics.status === 'rejected' ? adminErrorMessage(loadedMetrics.reason) : '');
       if (loadedData.status === 'fulfilled') {
         setData(loadedData.value);
         setProblem('');
       } else if (isUnauthorized(loadedData.reason)) {
-        close('Accès refusé. Ouvre ton lien personnel, ou demande un code.');
+        // Lien refusé : la clé reste sur l'appareil (le serveur peut être en cours de réglage), et la session de l'application prend le relais.
+        const other = current.kind === 'link' ? await findAdminAccess({ skipLink: true }) : null;
+        setBusy(false);
+        close('Accès refusé. Ouvre ton lien personnel, ou demande un code.', other);
+        return;
       } else {
         setProblem(
           isDatabaseDown(loadedData.reason)
@@ -81,14 +88,23 @@ export function AdminDashboard() {
             : adminErrorMessage(loadedData.reason),
         );
       }
-      await mailWork;
+      // Relecture après l'envoi des données locales : les reçus qui viennent de partir figurent dans la file.
+      await firstMails;
+      await readMails();
       setBusy(false);
     },
     [close],
   );
 
   useEffect(() => {
-    void findAdminAccess().then(setAccess);
+    const open = () => void findAdminAccess().then(setAccess);
+    open();
+    // Lien collé dans un onglet déjà ouvert sur cette page : seul le fragment change, rien n'est rechargé.
+    const onHash = () => {
+      if (window.location.hash.startsWith('#/dev/admin?')) open();
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => {
@@ -100,6 +116,7 @@ export function AdminDashboard() {
 
   async function leave() {
     if (access?.kind === 'code') await endAdminSession(access.token);
+    forgetAdminKey();
     close(access?.kind === 'link' ? 'Lien oublié sur cet appareil.' : 'Tu es déconnecté.');
   }
 
@@ -149,16 +166,18 @@ export function AdminDashboard() {
         </>
       )}
 
-      {tab === 'mails' &&
-        (emails ? (
-          <MailView emails={emails} />
-        ) : mailProblem ? (
-          <p className="notice" role="alert">
-            {mailProblem}
-          </p>
-        ) : (
-          waiting
-        ))}
+      {tab === 'mails' && mailProblem && (
+        <p className="notice" role="alert">
+          {emails ? `Liste non actualisée. ${mailProblem}` : mailProblem}
+        </p>
+      )}
+      {tab === 'mails' && (emails ? <MailView emails={emails} /> : !mailProblem && waiting)}
+
+      {tab === 'activite' && metricsProblem && !problem && (
+        <p className="notice" role="alert">
+          État du serveur non actualisé. {metricsProblem}
+        </p>
+      )}
 
       {tab === 'activite' && (metrics || data ? <ActivityView metrics={metrics} telemetry={data?.telemetrie ?? null} /> : !problem && waiting)}
 

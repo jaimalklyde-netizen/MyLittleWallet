@@ -40,6 +40,12 @@ describe('rubriques d’un compte', () => {
     expect(section('budgets')[0].value?.replace(/\s/g, ' ')).toBe('500 000 GNF');
   });
 
+  it('nomme un budget de catégorie supprimé, sans montant inventé', () => {
+    const deleted = { store: 'budget', id: 'cat:cat-nourriture', updatedAt: stamp, deletedAt: stamp, payload: {} };
+    const item = buildSections({ ...data, records: [deleted] }).find((entry) => entry.id === 'budgets')?.items[0];
+    expect(item).toMatchObject({ title: 'Nourriture', deleted: true, value: undefined });
+  });
+
   it('accepte un compte vide', () => {
     expect(buildSections({ transactions: [], budgets: [], mashia: [], records: [], profile: null }).every((item) => item.items.length === 0)).toBe(true);
   });

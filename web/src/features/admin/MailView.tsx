@@ -8,12 +8,11 @@ export const EMAIL_STATUS_LABEL: Record<string, string> = {
   sent: 'Envoyé', failed: 'Échec', queued: 'En file d’attente', held: 'En attente', disabled: 'Désactivé',
 };
 const EVENT_LABEL: Record<string, string> = {
-  requests: 'Envoyé', delivered: 'Remis', opened: 'Ouvert', clicks: 'Cliqué', loadedByProxy: 'Ouvert (proxy)', deferred: 'Retardé',
-  softBounces: 'Rejet temporaire', hardBounces: 'Rejet définitif', bounces: 'Rejeté', blocked: 'Bloqué', invalid: 'Adresse invalide', spam: 'Signalé indésirable', error: 'Erreur',
-  unsubscribed: 'Désabonné',
+  requests: 'Envoyé', deferred: 'Retardé', softBounces: 'Rejet temporaire', delivered: 'Remis', loadedByProxy: 'Ouvert (proxy)', opened: 'Ouvert', clicks: 'Cliqué',
+  hardBounces: 'Rejet définitif', bounces: 'Rejeté', blocked: 'Bloqué', invalid: 'Adresse invalide', error: 'Erreur', unsubscribed: 'Désabonné', spam: 'Signalé indésirable',
 };
 const KIND_LABEL: Record<string, string> = { receipt: 'Reçu', budget_alert: 'Alerte de budget', reminder: 'Rappel' };
-// Ordre de lecture : l'état le plus avancé en dernier.
+// Ordre de lecture : l'état le plus avancé en dernier (un retard suivi d'une remise s'affiche « Remis »).
 const EVENT_ORDER = Object.keys(EVENT_LABEL);
 
 export function MailView({ emails }: { emails: AdminEmails }) {

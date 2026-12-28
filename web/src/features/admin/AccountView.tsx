@@ -23,6 +23,21 @@ export function AccountView({ account }: { account: AdminAccount }) {
           <Fact label="Appareils avec notifications" value={String(account.abonnementsPush)} />
           <Fact label="Dernier rappel" value={formatMoment(account.dernierRappel)} />
         </dl>
+        {account.sessions.length > 0 && (
+          <details className="admin-sessions">
+            <summary>Voir les {account.sessions.length} sessions</summary>
+            <ul className="admin-lines">
+              {account.sessions.map((session, index) => (
+                <li key={index}>
+                  <span>Vue le {formatMoment(session.vueLe)}</span>
+                  <span className="muted small">
+                    Ouverte le {formatMoment(session.ouverteLe)} · {session.active ? 'active' : 'fermée'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {totals.map((total) => (
           <div key={total.space} className="admin-total">
             <strong>{total.label}</strong>
