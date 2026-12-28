@@ -1,3 +1,5 @@
+// @vitest-environment node
+// Node : le Blob de happy-dom ne survit pas à la copie faite par IndexedDB.
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db';

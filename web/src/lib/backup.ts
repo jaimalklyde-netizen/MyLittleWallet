@@ -108,10 +108,11 @@ async function restoreSettings(saved: Backup['settings']): Promise<number> {
       ...current.finance,
       recurring: addMissing(current.finance?.recurring, finance.recurring),
       goals: addMissing(current.finance?.goals, finance.goals),
-      walletChecks: { ...finance.walletChecks, ...current.finance?.walletChecks },
+      walletChecks: finance.walletChecks ? { ...finance.walletChecks, ...current.finance?.walletChecks } : current.finance?.walletChecks,
     };
   }
-  if (stableStringify(next) === stableStringify(current)) return 0;
+  const before = { ...current, paymentModes: current.paymentModes ?? [], typicalAmounts: current.typicalAmounts ?? {} };
+  if (stableStringify(next) === stableStringify(before)) return 0;
   await db.profile.put(next);
   return 1;
 }
