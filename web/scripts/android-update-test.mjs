@@ -115,7 +115,7 @@ try {
   await page.getByRole('heading', { name: 'Mise à jour disponible' }).waitFor();
   screenshot('1-mise-a-jour-disponible');
   check('v1 : écran « Mise à jour disponible » avec version et nouveautés', await page.getByText('0.9.1').first().isVisible() && await page.getByText('Test de mise à jour').first().isVisible());
-  await page.getByRole('button', { name: 'Plus tard' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Plus tard' }).click();
   shell(`pm grant ${PKG} android.permission.ACCESS_COARSE_LOCATION`);
   shell(`pm grant ${PKG} android.permission.ACCESS_FINE_LOCATION`);
   check('v1 : notifications accordées par la fenêtre Android', packageInfo().granted('POST_NOTIFICATIONS'));
