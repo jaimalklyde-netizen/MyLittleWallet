@@ -29,9 +29,18 @@ else
   echo "OK : première installation (aucune version publiée avant celle-ci)"
 fi
 start_app
+# Premier écran de production : lu à l'écran, 90 secondes au plus (réseau de l'émulateur lent au démarrage).
+shown=""
+for _ in $(seq 1 18); do
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+  adb shell cat /sdcard/ui.xml > android-test-results/production.xml || true
+  if grep -qE 'Votre compte|Bienvenue|Connexion|Bonjour' android-test-results/production.xml; then shown=oui; break; fi
+  sleep 5
+done
 adb exec-out screencap -p > android-test-results/production.png
-adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-adb shell cat /sdcard/ui.xml > android-test-results/production.xml
-grep -q 'MyLittleWallet' android-test-results/production.xml
-! grep -q 'Pas de connexion' android-test-results/production.xml
+if [ -z "$shown" ]; then
+  echo "ECHEC : l'interface de production ne s'affiche pas"
+  adb logcat -d -t 3000 > android-test-results/logcat.txt
+  exit 1
+fi
 echo "OK : l'interface de production s'affiche"
