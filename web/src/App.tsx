@@ -98,6 +98,7 @@ function Shell() {
 
   const [sheet, setSheet] = useState<{ open: boolean; transaction?: Transaction; space?: OperationSpace }>({ open: false });
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [entryOpen, setEntryOpen] = useState(true);
   const closeSheet = useCallback(() => setSheet({ open: false }), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
   const openEdit = useCallback((transaction: Transaction) => setSheet({ open: true, transaction }), []);
@@ -110,8 +111,8 @@ function Shell() {
     return (
       <>
         {profile.onboardingDone ? <Login /> : <Onboarding />}
-        <EntryPrompts signedIn={false} />
-        <UpdateGate />
+        <EntryPrompts signedIn={false} onOpenChange={setEntryOpen} />
+        <UpdateGate blocked={entryOpen} />
       </>
     );
   }
@@ -181,8 +182,8 @@ function Shell() {
       </Sheet>
 
       <GuidedTour />
-      <EntryPrompts signedIn />
-      <UpdateGate />
+      <EntryPrompts signedIn onOpenChange={setEntryOpen} />
+      <UpdateGate blocked={entryOpen || sheet.open || assistantOpen} />
     </div>
   );
 }

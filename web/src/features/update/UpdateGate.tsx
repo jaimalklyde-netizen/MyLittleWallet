@@ -25,7 +25,8 @@ export function UpdateDetails({ release }: { release: NativeRelease }) {
   );
 }
 
-export function UpdateGate() {
+// blocked : une autre fenêtre est ouverte (autorisation, saisie, assistant). La mise à jour attend sa fermeture.
+export function UpdateGate({ blocked }: { blocked: boolean }) {
   const versions = useSyncExternalStore(subscribeVersions, getVersions);
   const [closed, setClosed] = useState(false);
 
@@ -40,7 +41,7 @@ export function UpdateGate() {
 
   const release = updateAvailable(versions);
   const required = versions.compatibility === 'native-too-old';
-  const open = release !== null && !closed && (required || !isPostponed(release.versionCode));
+  const open = release !== null && !blocked && !closed && (required || !isPostponed(release.versionCode));
 
   function later() {
     if (release && !required) postponeUpdate(release.versionCode);

@@ -162,8 +162,9 @@ function PushGate({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function EntryPrompts({ signedIn }: { signedIn: boolean }) {
+export function EntryPrompts({ signedIn, onOpenChange }: { signedIn: boolean; onOpenChange: (open: boolean) => void }) {
   const [step, setStep] = useState<Step>(() => firstStep(signedIn));
+  useEffect(() => onOpenChange(step !== null), [step, onOpenChange]);
 
   // Connexion ou inscription terminée : la fenêtre des notifications s'affiche aussitôt.
   useEffect(() => {
