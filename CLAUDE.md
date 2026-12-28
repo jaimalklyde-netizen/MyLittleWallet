@@ -2,6 +2,11 @@
 
 Fichier lu par Claude Code à chaque session. Il ne contient aucune clé : les clés sont dans `.env` (ignoré par git).
 
+## Usage : strictement personnel
+
+- Un seul utilisateur : le propriétaire du projet, avec son compte personnel. L'application est installée sur son téléphone et sur aucun autre.
+- Les comptes (code reçu par email) servent à protéger et à synchroniser ses données. Ne pas concevoir de fonction pour plusieurs utilisateurs, ni raisonner en nombre d'utilisateurs pour les quotas.
+
 ## Architecture actuelle (plan gratuit)
 
 | Service | Rôle | Adresse | Identifiant |
@@ -53,4 +58,5 @@ cd "C:/Users/klyde/Desktop/VS CODE PROJECT/MyLittleWallet"
 
 ## Historique
 
+- 28 déc. 2026 : usage strictement personnel confirmé par le propriétaire et inscrit dans la documentation.
 - 3 déc. 2026 : déploiement initial (Render, Neon, Cloudflare Pages, UptimeRobot, GitHub Actions). Moniteur API corrigé de HEAD vers GET (405), passé en `up`.
