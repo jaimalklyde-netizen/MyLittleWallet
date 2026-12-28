@@ -6,13 +6,18 @@ Le schéma évolue par ajout de colonnes (migrate_schema) : pas d'Alembic à ce 
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime
 
 from sqlalchemy import JSON, DateTime, Integer, String, Text, create_engine, inspect, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
+
+
+logger = logging.getLogger("mlw.db")
 
 
 class Base(DeclarativeBase):
@@ -206,5 +211,9 @@ def make_engine(url: str) -> Engine:
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:
-    migrate_schema(engine)
+    try:
+        migrate_schema(engine)
+    except OperationalError:
+        # Base coupée (quota Neon dépassé, par exemple) : le serveur démarre quand même et reprend dès qu'elle revient.
+        logger.warning("base injoignable au démarrage : schéma non vérifié")
     return sessionmaker(bind=engine, expire_on_commit=False)
