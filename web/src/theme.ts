@@ -1,6 +1,8 @@
 // Thèmes : automatique (suit le téléphone), blanc, rose, nuit.
 // Le script de index.html applique le même thème avant le premier rendu : garder les deux identiques.
 
+import { applySystemBars } from './lib/native';
+
 export type ThemePref = 'system' | 'light' | 'pink' | 'dark';
 export type ResolvedTheme = 'light' | 'pink' | 'dark';
 
@@ -39,6 +41,7 @@ export function applyTheme(pref: ThemePref, animate = false): void {
   }
   const resolved = resolveTheme(pref);
   root.dataset.theme = resolved;
+  applySystemBars(resolved === 'dark');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[resolved]);
 }
 

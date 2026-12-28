@@ -32,6 +32,13 @@ jobs:
           # Adresse publique du serveur (variable du dépôt, pas un secret). Vide : mode sans serveur.
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
+      # version.json : dernière version Android publiée (workflow android.yml). L'application le lit pour proposer la mise à jour.
+      - name: version.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --limit 200 --json tagName --jq '.[].tagName | select(test("^android-v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1)
+          if [ -n "$tag" ]; then gh release download "$tag" --pattern version.json --dir web/dist; else echo '{}' > web/dist/version.json; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

@@ -4,18 +4,26 @@
 import { sessionToken } from './auth';
 import { ApiError, apiRequest } from './sync/api';
 import { bytesToBase64 } from './pdf';
+import { isNativeApp, shareFile } from './native';
 
 const SEND_TIMEOUT_MS = 60_000;
 
-export function downloadPdf(bytes: Uint8Array<ArrayBuffer>, filename: string): void {
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+// Enregistre un fichier : téléchargement dans un navigateur, menu de partage dans l'application Android.
+export async function saveFile(bytes: Uint8Array<ArrayBuffer>, filename: string, type: string): Promise<void> {
+  if (isNativeApp()) return shareFile(bytes, filename);
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
+  // Révoquer tout de suite peut annuler le téléchargement sur un appareil lent.
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+export function downloadPdf(bytes: Uint8Array<ArrayBuffer>, filename: string): void {
+  void saveFile(bytes, filename, 'application/pdf');
 }
 
 export interface DocumentEmail {

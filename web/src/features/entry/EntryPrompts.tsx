@@ -2,7 +2,8 @@
 // 1. Guide d'installation sur l'écran d'accueil, quand l'application est ouverte dans le navigateur d'un téléphone.
 // 2. Activation des notifications push : un seul bouton « OK », affiché à chaque entrée tant que ce n'est pas autorisé.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { enablePush, pushGateNeeded } from '../../lib/push';
+import { enablePush, markPushGateSeen, pushGateNeeded } from '../../lib/push';
+import { notificationPermission } from '../../lib/notify';
 import { canPromptInstall, installGuideNeeded, markInstallGuideSeen, mobilePlatform, onInstallPromptChange, promptInstall } from '../../lib/install';
 
 type Step = 'install' | 'push' | null;
@@ -123,7 +124,7 @@ function InstallGuide({ onDone }: { onDone: () => void }) {
 }
 
 function PushGate({ onDone }: { onDone: () => void }) {
-  const [blocked, setBlocked] = useState(() => Notification.permission === 'denied');
+  const [blocked, setBlocked] = useState(() => notificationPermission() === 'denied');
   const [busy, setBusy] = useState(false);
 
   async function accept() {
@@ -132,6 +133,7 @@ function PushGate({ onDone }: { onDone: () => void }) {
       return;
     }
     setBusy(true);
+    markPushGateSeen();
     const result = await enablePush();
     setBusy(false);
     if (result === 'denied') setBlocked(true);

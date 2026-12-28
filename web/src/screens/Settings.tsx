@@ -14,7 +14,10 @@ import { Icon } from '../ui/Icon';
 import { isStoragePersistent } from '../persist';
 import { logout } from '../lib/auth';
 import { createBackup, parseBackup, restoreBackup } from '../lib/backup';
+import { saveFile } from '../lib/documents';
+import { isNativeApp } from '../lib/native';
 import { requestSync } from '../lib/sync/engine';
+import { VersionsCard } from '../features/update/VersionsCard';
 import { readThemePref, THEME_OPTIONS, writeThemePref, type ThemePref } from '../theme';
 
 export function Settings() {
@@ -56,7 +59,9 @@ export function Settings() {
       ok: 'Notifications sur ce téléphone activées.',
       unsupported: 'Ce navigateur ne permet pas les notifications push.',
       unconfigured: 'Notifications push non configurées pour cette version de l’application.',
-      denied: 'Notifications refusées. Autorisez-les dans les réglages du navigateur.',
+      denied: isNativeApp()
+        ? 'Notifications refusées. Autorise-les dans Réglages du téléphone, Applications, MyLittleWallet, Notifications.'
+        : 'Notifications refusées. Autorisez-les dans les réglages du navigateur.',
       error: 'Activation impossible pour le moment. Réessayez avec une connexion internet.',
     };
     setPushMessage(messages[result]);
@@ -162,7 +167,7 @@ export function Settings() {
             : permission === 'granted'
               ? 'Notifications système activées pour les alertes de budget.'
               : permission === 'denied'
-                ? 'Notifications refusées dans le navigateur. Les alertes restent affichées sur l’accueil.'
+                ? 'Notifications refusées sur cet appareil. Les alertes restent affichées sur l’accueil.'
                 : 'Les alertes restent affichées sur l’accueil. Une notification système peut aussi être envoyée. Sur iPhone, installez d’abord l’application sur l’écran d’accueil.'}
         </p>
         {permission === 'default' && (
@@ -278,6 +283,8 @@ export function Settings() {
           </button>
         </div>
       </section>
+
+      <VersionsCard />
 
       <section className="card logout-card" aria-labelledby="logout-title">
         <h2 id="logout-title" className="section-title">
@@ -434,15 +441,9 @@ function BackupCard() {
 
   async function download() {
     const backup = await createBackup();
-    const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `mylittlewallet-${backup.exportedAt.slice(0, 10)}.json`;
-    link.click();
-    // Révoquer tout de suite peut annuler le téléchargement sur un appareil lent.
-    setTimeout(() => URL.revokeObjectURL(url), 1_000);
-    setStatus('Sauvegarde téléchargée. Garde-la hors du téléphone (Drive, mail).');
+    const bytes = new TextEncoder().encode(JSON.stringify(backup));
+    await saveFile(bytes, `mylittlewallet-${backup.exportedAt.slice(0, 10)}.json`, 'application/json');
+    setStatus(isNativeApp() ? 'Sauvegarde préparée. Garde-la hors du téléphone (Drive, mail).' : 'Sauvegarde téléchargée. Garde-la hors du téléphone (Drive, mail).');
   }
 
   async function restore(file: File | undefined) {

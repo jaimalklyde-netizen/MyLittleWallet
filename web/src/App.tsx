@@ -15,7 +15,11 @@ import { ExpenseForm } from './features/expense/ExpenseForm';
 import { checkBudgetAlerts } from './lib/budgetStore';
 import { alertMessage } from './lib/budgets';
 import { refreshPush, sendAlertPush } from './lib/push';
-import { notify } from './lib/notify';
+import { notify, refreshNativePermission } from './lib/notify';
+import { isNativeApp } from './lib/native';
+import { refreshReminders } from './lib/reminders';
+import { reloadApp } from './lib/reload';
+import { UpdateGate } from './features/update/UpdateGate';
 import { Icon, type IconName } from './ui/Icon';
 import { Sheet } from './ui/Sheet';
 import { ToastProvider } from './ui/Toast';
@@ -39,18 +43,6 @@ export function App() {
       </HashRouter>
     </ToastProvider>
   );
-}
-
-// Recharge l'application : cherche d'abord une nouvelle version du service worker. Rien n'est effacé :
-// les données locales sont dans IndexedDB, et la file d'envoi reste en attente jusqu'à la prochaine synchronisation.
-async function reloadApp(): Promise<void> {
-  try {
-    const registration = await navigator.serviceWorker?.getRegistration();
-    await registration?.update();
-  } catch {
-    // Pas de service worker disponible (développement) : le rechargement seul suffit.
-  }
-  window.location.reload();
 }
 
 function Shell() {
@@ -85,7 +77,9 @@ function Shell() {
     void refreshPush();
     const onOnline = resync;
     const onVisible = () => {
-      if (document.visibilityState === 'visible') resync();
+      if (document.visibilityState !== 'visible') return;
+      resync();
+      if (isNativeApp()) void refreshNativePermission().then(refreshPush); // l'autorisation a pu changer dans les réglages du téléphone
     };
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisible);
@@ -94,6 +88,13 @@ function Shell() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [onboarded, signedIn]);
+
+  // Application Android : rappels programmés sur le téléphone, recalculés quand les mouvements ou les réglages changent.
+  const finance = JSON.stringify(profile?.finance);
+  const alertPercent = profile?.alertPercent;
+  useEffect(() => {
+    if (onboarded && signedIn && transactions !== undefined) void refreshReminders();
+  }, [onboarded, signedIn, transactions, budgetRows, finance, alertPercent, monthlyBudget]);
 
   const [sheet, setSheet] = useState<{ open: boolean; transaction?: Transaction; space?: OperationSpace }>({ open: false });
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -110,6 +111,7 @@ function Shell() {
       <>
         {profile.onboardingDone ? <Login /> : <Onboarding />}
         <EntryPrompts signedIn={false} />
+        <UpdateGate />
       </>
     );
   }
@@ -180,6 +182,7 @@ function Shell() {
 
       <GuidedTour />
       <EntryPrompts signedIn />
+      <UpdateGate />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { db } from '../db';
+import { isNativeApp } from './native';
 import { setTransactionLocation, type TransactionLocation } from './transactions';
 
 // Localisation des opérations : à la demande (bouton), ou automatique si l'utilisateur a donné son accord.
@@ -11,7 +12,9 @@ export type GeoFailure = 'unsupported' | 'denied' | 'timeout' | 'unavailable';
 
 export const GEO_MESSAGES: Record<GeoFailure, string> = {
   unsupported: 'Ce navigateur ne donne pas la position.',
-  denied: 'Position refusée : autorisez la localisation pour ce site dans le navigateur.',
+  denied: isNativeApp()
+    ? 'Position refusée : autorise la localisation dans Réglages du téléphone, Applications, MyLittleWallet.'
+    : 'Position refusée : autorisez la localisation pour ce site dans le navigateur.',
   timeout: 'Position introuvable à temps. Réessayez en un endroit dégagé.',
   unavailable: 'Position indisponible sur cet appareil.',
 };

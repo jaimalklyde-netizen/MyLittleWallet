@@ -12,6 +12,7 @@ Fichier lu par Claude Code à chaque session. Il ne contient aucune clé : les c
 | Service | Rôle | Adresse | Identifiant |
 |---|---|---|---|
 | Cloudflare Pages | Site PWA (installable Android) | https://mylittlewallet.pages.dev | projet `mylittlewallet`, compte Jaimalklyde@gmail.com |
+| GitHub Releases | APK Android signé (`com.mylittlewallet.app`), voir [ANDROID.md](ANDROID.md) | https://github.com/jaimalklyde-netizen/MyLittleWallet/releases | étiquettes `android-vX.Y.Z` |
 | Render | API FastAPI (Docker) | https://mylittlewallet-api.onrender.com | service `srv-dc8p1aflot8c73becl60`, région Frankfurt |
 | Neon | Base Postgres | projet `still-voice-47417713`, eu-central-1 | org `org-blue-cloud-15701620` |
 | GitHub Pages | Ancien site (sans accès API depuis le changement d'origine) | https://jaimalklyde-netizen.github.io/MyLittleWallet/ | dépôt `jaimalklyde-netizen/MyLittleWallet` |
@@ -53,10 +54,12 @@ cd "C:/Users/klyde/Desktop/VS CODE PROJECT/MyLittleWallet"
 - Ne jamais ajouter un second service Render : le ping 5 min consomme déjà 744 h sur 750.
 - `ALLOWED_ORIGIN` sur Render ne peut contenir qu'une origine : `https://mylittlewallet.pages.dev`. Changer de domaine impose de le modifier, puis de redéployer.
 - Une modification de variable d'environnement sur Render ne redéploie pas seule : lancer un déploiement manuel.
-- Les clés Brevo, Render, Neon et UptimeRobot ont été écrites dans le chat : les régénérer.
+- Les clés Brevo, Render, Neon, UptimeRobot et VAPID ont été écrites dans le chat : les régénérer.
+- Android : ne jamais changer l'applicationId, la clé de signature ni l'adresse du site (données locales liées aux trois).
 - Un projet Pages créé avec `--force` reste en Pages classique ; Cloudflare recommande Workers pour les nouveaux projets.
 
 ## Historique
 
+- 28 déc. 2026 : application Android Capacitor, signée et publiée par `android.yml`. Clé de signature dans `C:\Users\klyde\.mylittlewallet-signing\` (à copier hors de l'ordinateur) et dans l'environnement GitHub `android-release`.
 - 28 déc. 2026 : usage strictement personnel confirmé par le propriétaire et inscrit dans la documentation.
 - 3 déc. 2026 : déploiement initial (Render, Neon, Cloudflare Pages, UptimeRobot, GitHub Actions). Moniteur API corrigé de HEAD vers GET (405), passé en `up`.

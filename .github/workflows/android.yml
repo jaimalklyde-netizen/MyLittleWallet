@@ -1,0 +1,226 @@
+# Application Android : test de mise à jour, puis APK signé et publié dans GitHub Releases.
+# Une modification purement web n'a pas besoin de ce workflow : l'application charge l'interface depuis Cloudflare.
+name: Application Android
+
+on:
+  pull_request:
+    paths: &native
+      - 'web/android/**'
+      - 'web/native-shell/**'
+      - 'web/capacitor.config.ts'
+      - 'web/scripts/android-*'
+      - '.github/workflows/android.yml'
+  push:
+    branches: [main]
+    paths: *native
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Partie de la version à augmenter
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      notes:
+        description: Nouveautés affichées dans l'application, séparées par « ; »
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-test:
+    name: Mise à jour v1 vers v2 sur émulateur
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+        working-directory: web
+      - name: Interface de test, sans serveur
+        working-directory: web
+        env:
+          VITE_API_URL: ''
+          VITE_SENTRY_DSN: ''
+          VITE_UPDATE_FEED: http://127.0.0.1:4173/version.json
+        run: |
+          npm run build
+          cat > dist/version.json <<'JSON'
+          {"native":{"versionCode":901,"versionName":"0.9.1","notes":["Test de mise à jour"],"apkUrl":"https://github.com/jaimalklyde-netizen/MyLittleWallet/releases/download/test/test.apk"}}
+          JSON
+      - name: APK v1 et v2, signés avec une clé de test jetée ensuite
+        working-directory: web
+        env:
+          MLW_TEST_SERVER_URL: http://127.0.0.1:4173
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/test.p12
+          ANDROID_KEYSTORE_PASSWORD: cle-de-test
+          ANDROID_KEY_ALIAS: test
+        run: |
+          keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias test -keyalg RSA -keysize 2048 -validity 2 -dname CN=test
+          npx cap sync android
+          cd android
+          for version in 0.9.0 0.9.1; do
+            bash gradlew --no-daemon assembleRelease -PversionName=$version
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/test-$version.apk"
+          done
+      - name: Accélération matérielle de l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          working-directory: web
+          script: node scripts/android-update-test.mjs "$RUNNER_TEMP/test-0.9.0.apk" "$RUNNER_TEMP/test-0.9.1.apk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-mise-a-jour, path: web/android-test-results }
+
+  build:
+    name: APK signé
+    needs: update-test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: android-release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Numéro de version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          last=$(gh release list --limit 200 --json tagName --jq '.[].tagName | select(test("^android-v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sed 's/^android-v//' | sort -V | tail -1)
+          if [ -z "$last" ]; then
+            next=1.0.0
+          else
+            IFS=. read -r major minor patch <<< "$last"
+            case "$BUMP" in
+              major) next=$((major + 1)).0.0 ;;
+              minor) next=$major.$((minor + 1)).0 ;;
+              *) if [ "$patch" -ge 99 ]; then next=$major.$((minor + 1)).0; else next=$major.$minor.$((patch + 1)); fi ;;
+            esac
+          fi
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "previous=$last" >> "$GITHUB_OUTPUT"
+          echo "Version $next (précédente : ${last:-aucune})"
+      - run: npm ci
+        working-directory: web
+      - name: Compilation et signature
+        working-directory: web
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.p12
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "Secrets de signature absents (voir ANDROID.md)."; exit 1; }
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_PATH"
+          npx cap sync android
+          (cd android && bash gradlew --no-daemon --no-build-cache --no-configuration-cache assembleRelease -PversionName="$VERSION")
+          mkdir -p ../out
+          cp android/app/build/outputs/apk/release/app-release.apk "../out/MyLittleWallet-$VERSION.apk"
+      - name: Contrôle de l'APK
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk="out/MyLittleWallet-$VERSION.apk"
+          IFS=. read -r major minor patch <<< "$VERSION"
+          code=$((major * 10000 + minor * 100 + patch))
+          "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
+          # La clé ne doit jamais changer : son empreinte publique est enregistrée dans le dépôt.
+          grep -qi "certificate SHA-256 digest: $(cat web/android/signing-cert.sha256)" cert.txt
+          "$tools/aapt2" dump badging "$apk" | tee badging.txt | head -1
+          grep -q "package: name='com.mylittlewallet.app' versionCode='$code' versionName='$VERSION'" badging.txt
+          ! grep -q application-debuggable badging.txt
+          # Adresse de production, débogage de la WebView coupé.
+          unzip -p "$apk" assets/capacitor.config.json > config.json
+          jq -e '.server.url == "https://mylittlewallet.pages.dev" and .server.cleartext == false and .android.webContentsDebuggingEnabled == false' config.json
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: out, if-no-files-found: error }
+
+  verify:
+    name: APK de production sur émulateur
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - name: Dernière version publiée
+        if: needs.build.outputs.previous != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ needs.build.outputs.previous }}
+        run: gh release download "android-v$PREVIOUS" --pattern '*.apk' --output previous.apk
+      - name: Accélération matérielle de l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          script: bash web/scripts/android-release-check.sh out/MyLittleWallet-${{ needs.build.outputs.version }}.apk $([ -f previous.apk ] && echo previous.apk)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: test-production, path: android-test-results }
+
+  publish:
+    name: Publication
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: out }
+      - name: GitHub Release et version.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NOTES: ${{ inputs.notes || github.event.head_commit.message }}
+        run: |
+          IFS=. read -r major minor patch <<< "$VERSION"
+          apk="MyLittleWallet-$VERSION.apk"
+          # Notes saisies : une par « ; ». Sinon : le titre de la pull request, ou la première ligne du commit.
+          case "$NOTES" in 'Merge pull request'*) NOTES=$(sed -n 3p <<< "$NOTES") ;; *) NOTES=$(head -1 <<< "$NOTES") ;; esac
+          jq -n --arg name "$VERSION" --argjson code "$((major * 10000 + minor * 100 + patch))" --arg notes "$NOTES" \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/android-v$VERSION/$apk" \
+            --arg sha "$(sha256sum "out/$apk" | cut -d' ' -f1)" --arg date "$(date -u +%FT%TZ)" \
+            '{native: {versionCode: $code, versionName: $name, notes: ($notes | split(";") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))), apkUrl: $url, sha256: $sha, publishedAt: $date}}' > out/version.json
+          cat out/version.json
+          jq -r '.native.notes[] | "- " + .' out/version.json > notes.md
+          gh release create "android-v$VERSION" "out/$apk" out/version.json --target "$GITHUB_SHA" --title "Android $VERSION" --notes-file notes.md --latest
+          gh workflow run pages.yml --ref main
