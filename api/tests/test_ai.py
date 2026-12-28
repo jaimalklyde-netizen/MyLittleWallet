@@ -149,6 +149,16 @@ def test_health_check_puts_a_model_back_in_service() -> None:
     assert [m.id for m in router.usable()] == ["a"]
 
 
+def test_health_check_spares_working_models_and_exhausted_quotas() -> None:
+    clock = FakeClock()
+    replies = {"a.test": openai_reply(ASSIST_OK), "b.test": httpx.Response(429)}
+    router, hosts = router_with(lambda r: replies[r.url.host], [spec("b", "b.test", 5), spec("a", "a.test", 10)], {"groq": "cle"}, clock)
+    run(router.ask_json(task="assist", system="s", user="riz 25000", validator=validate_assist))
+    before = len(hosts)
+    assert run(router.health_check()) == {}
+    assert len(hosts) == before
+
+
 def test_identical_request_is_served_from_cache_for_24_hours() -> None:
     clock = FakeClock()
     router, hosts = router_with(lambda r: openai_reply(ASSIST_OK), [spec("a", "a.test", 10)], {"groq": "cle"}, clock)
@@ -212,11 +222,11 @@ def test_endpoints_answer_unavailable_without_keys() -> None:
     h = build(make_settings())
     with h.client:
         token = "t" * 43
-        assert h.client.post("/v1/device/register", headers={"X-Device-Token": token}).status_code == 200
+        h.register(token)
         response = h.client.post(
             "/v1/ai/assist",
             json={"text": "25000 riz", "today": "2026-12-02"},
-            headers={"X-Device-Token": token},
+            headers=h.auth(token),
         )
         assert response.json() == {"available": False}
         health = h.client.get("/v1/health").json()
@@ -236,8 +246,8 @@ def test_name_endpoint_answers_unavailable_without_keys() -> None:
     h = build(make_settings())
     with h.client:
         token = "t" * 43
-        assert h.client.post("/v1/device/register", headers={"X-Device-Token": token}).status_code == 200
-        response = h.client.post("/v1/ai/name", json={"localPart": "klydekushy"}, headers={"X-Device-Token": token})
+        h.register(token)
+        response = h.client.post("/v1/ai/name", json={"localPart": "klydekushy"}, headers=h.auth(token))
         assert response.json() == {"available": False}
-        bad = h.client.post("/v1/ai/name", json={"localPart": "a@b"}, headers={"X-Device-Token": token})
+        bad = h.client.post("/v1/ai/name", json={"localPart": "a@b"}, headers=h.auth(token))
         assert bad.status_code == 422

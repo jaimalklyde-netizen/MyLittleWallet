@@ -20,6 +20,14 @@ const DEFAULT_CATEGORIES: Omit<Category, 'active'>[] = [
   { id: 'cat-autre-entree', name: 'Autre entrée', kind: 'entree' },
 ];
 
+/** Catégorie de départ d'origine, ou undefined : sert à savoir si l'utilisateur l'a modifiée. */
+export function defaultCategory(id: string): Category | undefined {
+  const own = DEFAULT_CATEGORIES.find((c) => c.id === id);
+  if (own) return { ...own, space: 'personnel', active: true };
+  const shared = SPACE_CATEGORIES.find((c) => c.id === id);
+  return shared && { ...shared, active: true };
+}
+
 // Catégories manquantes des espaces (ajout seulement : rien n'est modifié ni supprimé).
 async function addMissingSpaceCategories(): Promise<void> {
   for (const category of SPACE_CATEGORIES) {

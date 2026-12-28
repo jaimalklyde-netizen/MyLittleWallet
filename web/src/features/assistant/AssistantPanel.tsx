@@ -19,6 +19,7 @@ import { assistOnline } from '../../lib/ai';
 import { assistantFacts, onlineHistory } from '../../lib/assistant/onlineContext';
 import { deleteConversation } from '../../lib/assistant/conversations';
 import { logout } from '../../lib/auth';
+import { LogoutWarning } from '../../ui/LogoutWarning';
 import { apiUrlConfigured } from '../../lib/sync/api';
 import { enqueueRecord } from '../../lib/sync/records';
 import { requestSync } from '../../lib/sync/engine';
@@ -531,6 +532,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
       {confirmLogout && (
         <div role="alertdialog" aria-labelledby="assistant-logout-question" className="assistant-confirm">
           <p id="assistant-logout-question">Veux-tu vraiment te déconnecter, {term} ? Tes données restent sur cet appareil 💛</p>
+          <LogoutWarning />
           <div className="actions">
             <button type="button" className="btn-danger" disabled={loggingOut} onClick={() => void signOut()}>
               {loggingOut ? 'Déconnexion…' : 'Oui, me déconnecter'}

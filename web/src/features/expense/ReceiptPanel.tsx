@@ -23,12 +23,11 @@ export function ReceiptPanel({ transactionId }: { transactionId: string }) {
 
   const address = draft ?? profile?.email ?? '';
 
-  if (transaction.receiptJobId) {
+  const failed = transaction.receiptStatus === 'failed';
+  if (transaction.receiptJobId && !failed) {
     let status = 'En attente d’envoi';
     if (transaction.receiptStatus === 'sent') {
       status = transaction.receiptSentAt ? `Envoyé le ${sentOn(transaction.receiptSentAt)}` : 'Envoyé';
-    } else if (transaction.receiptStatus === 'failed') {
-      status = 'Échec de l’envoi après plusieurs tentatives';
     } else if (transaction.receiptStatus === 'disabled') {
       status = 'Envoi par email non configuré sur le serveur';
     }
@@ -63,6 +62,7 @@ export function ReceiptPanel({ transactionId }: { transactionId: string }) {
 
   return (
     <section className="receipt" aria-label="Reçu par email">
+      {failed && <p className="receipt-status">Reçu : échec de l’envoi après plusieurs tentatives. Tu peux le renvoyer.</p>}
       <label className="field">
         <span>Envoyer un reçu à</span>
         <input

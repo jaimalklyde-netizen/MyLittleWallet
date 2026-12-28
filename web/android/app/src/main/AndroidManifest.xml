@@ -41,6 +41,8 @@
 
     <!-- Permissions. Toute nouvelle permission sensible se demande au moment où l'utilisateur s'en sert (voir ANDROID.md). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Sans elle, la WebView ne signale pas le retour du réseau (événement « online »). Accordée à l'installation, sans question. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Localisation des opérations : demandée seulement si l'utilisateur l'active. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

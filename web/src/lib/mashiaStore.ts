@@ -253,7 +253,7 @@ export async function queueSaleReceipt(saleId: string, email: string): Promise<S
       outcome = 'missing';
       return;
     }
-    if (sale.receiptJobId) {
+    if (sale.receiptJobId && sale.receiptStatus !== 'failed') {
       outcome = 'already';
       return;
     }

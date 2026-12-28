@@ -1,5 +1,5 @@
 // Reçus par email (cahier, section 13). Le reçu est mis en file d'envoi ; le serveur le rend et l'envoie.
-// Un reçu par mouvement : une seconde demande ne crée pas de second envoi.
+// Un reçu par mouvement : une seconde demande ne crée pas de second envoi, sauf si le premier a échoué.
 
 import { db } from '../db';
 import { isValidEmail } from './email';
@@ -19,7 +19,7 @@ export async function queueReceipt(transactionId: string, email: string): Promis
       outcome = 'missing';
       return;
     }
-    if (tx.receiptJobId) {
+    if (tx.receiptJobId && tx.receiptStatus !== 'failed') {
       outcome = 'already';
       return;
     }

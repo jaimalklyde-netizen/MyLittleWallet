@@ -232,10 +232,16 @@ class AIRouter:
         return None
 
     async def health_check(self) -> dict[str, str]:
-        """Appel léger sur chaque modèle configuré (y compris ceux en disjoncteur). Remet en service ceux qui répondent."""
+        """Appel léger sur les seuls modèles en disjoncteur, pour remettre en service ceux qui répondent.
+
+        Les modèles en service ne sont pas appelés, ni ceux dont le quota est épuisé : le contrôle consommait à lui seul
+        le quota gratuit de la journée.
+        """
         report: dict[str, str] = {}
         for spec in self._eligible("json"):
             started = self._clock()
+            if started >= self._state[spec.id].open_until or started < self._state[spec.id].cooldown_until:
+                continue
             try:
                 await self._call(spec, "Réponds uniquement en JSON.", '{"ok": true}')
             except ProviderError as exc:

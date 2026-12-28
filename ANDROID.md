@@ -22,6 +22,14 @@ Un nouvel APK n'est nécessaire que pour : une permission, un module Capacitor, 
 
 Le workflow teste la mise à jour sur émulateur, signe, installe l'APK par-dessus la version publiée, puis publie. `version.json` est servi par GitHub Pages : https://jaimalklyde-netizen.github.io/MyLittleWallet/version.json
 
+## Passer de la PWA (Chrome) à l'application
+
+Les données de la PWA et celles de l'application sont séparées : elles se rejoignent par la synchronisation du compte.
+
+1. Dans la PWA : attendre « Aucun élément en attente d'envoi au serveur » (Réglages), puis télécharger une sauvegarde.
+2. Dans l'application : se connecter avec le même compte, puis vérifier les données. Les photos de reçus reviennent seulement par « Restaurer une sauvegarde ».
+3. Seulement ensuite : bloquer les notifications de `mylittlewallet.pages.dev` dans Chrome et désinstaller la PWA, sinon chaque rappel arrive deux fois.
+
 ## Compiler en local (facultatif)
 
 Il faut Node 24, un JDK 21 et le SDK Android. Git Bash :

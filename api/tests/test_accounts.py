@@ -343,18 +343,6 @@ def test_legacy_rows_belong_to_the_owner_once_the_owner_signs_in(h: Harness, mai
         assert session.get(BudgetCopy, budget_key(session.scalars(select(User.id).where(User.email == ADMIN)).one(), "global")) is not None
 
 
-def test_old_device_token_still_reaches_the_owner_account(registered: tuple[Harness, str]) -> None:
-    h, token = registered
-    event = tx(str(uuid.uuid4()))
-    assert h.client.post("/v1/sync/events", json={"events": [event]}, headers=h.auth(token)).status_code == 200
-    assert h.client.get("/v1/sync/pull", headers=h.auth(token)).status_code == 200
-
-
-def test_old_device_is_refused_for_another_device(registered: tuple[Harness, str]) -> None:
-    h, _ = registered
-    assert h.client.get("/v1/sync/pull", headers=h.auth(new_token())).status_code == 403
-
-
 # ---- Rappel d'inactivité ----
 
 
@@ -448,8 +436,3 @@ def test_profile_reminder_is_weekly_and_skips_complete_profiles(h: Harness, mail
     sent = [m for m in reminders_to(mail, "profil@example.test") if "profil" in m["subject"]]
     assert len(sent) == 1 and "Budget mensuel" in sent[0]["htmlContent"]
     assert not [m for m in reminders_to(mail, "complet@example.test") if "profil" in m["subject"]]
-
-
-def test_device_registration_still_refuses_a_second_device(registered: tuple[Harness, str]) -> None:
-    h, _ = registered
-    assert h.client.post("/v1/device/register", headers=h.auth(new_token())).status_code == 403

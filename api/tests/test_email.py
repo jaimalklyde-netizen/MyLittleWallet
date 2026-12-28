@@ -178,3 +178,37 @@ def test_income_alert_sentence_uses_expenses_over_income() -> None:
         f"Dépenses supérieures aux entrées du mois : {format_gnf(520000)} sur {format_gnf(500000)}."
     )
 
+
+
+def _attempts_until_failed(handler) -> tuple[EmailJob, int]:  # noqa: ANN001
+    session = memory_session()
+    job = enqueue(session, job_id="receipt-x", kind="receipt", to_address="vous@exemple.test", subject="Reçu", html="<p>x</p>", receipt_number=None, now=NOW)
+    session.commit()
+
+    async def run() -> int:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            for count in range(1, 100):
+                await attempt_job(session, client, BREVO_ON, job, job.next_attempt_at)
+                if job.status != "queued":
+                    return count
+        return -1
+
+    return job, asyncio.run(run())
+
+
+def test_exhausted_quota_is_retried_for_three_days() -> None:
+    def refuse(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(402, json={"code": "not_enough_credits"})
+
+    job, count = _attempts_until_failed(refuse)
+    assert job.status == "failed" and job.last_error == "quota"
+    assert count == 16  # 4 tentatives rapprochées, puis une toutes les 6 heures pendant 3 jours
+
+
+def test_lost_reply_is_retried_once_only() -> None:
+    def lost(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("lent", request=request)
+
+    job, count = _attempts_until_failed(lost)
+    assert job.status == "failed" and job.last_error == "reponse_perdue"
+    assert count == 2

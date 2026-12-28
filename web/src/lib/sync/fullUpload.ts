@@ -27,6 +27,12 @@ export async function queueEverything(now = new Date()): Promise<number> {
       db.outbox,
     ],
     async () => {
+      // Anciens refus : la version actuelle de chaque ligne repart ci-dessous, l'événement refusé n'a plus d'utilité.
+      await db.outbox
+        .where('status')
+        .equals('failed')
+        .filter((event) => event.entity === 'transaction' || event.entity === 'mashia')
+        .delete();
       for (const row of await db.transactions.toArray()) {
         await enqueueEvent('transaction', 'update', { ...row, syncStatus: 'pending' });
         queued += 1;

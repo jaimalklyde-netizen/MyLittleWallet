@@ -106,6 +106,17 @@ function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
   return Promise.race([work.then(() => undefined, () => undefined), limit]).finally(() => clearTimeout(timer));
 }
 
+// Reconnexion possible ? Elle passe par la base du serveur : tant que celle-ci est coupée, se déconnecter ferme l'accès
+// aux données de l'appareil. /v1/auth/me lit la base, contrairement à /v1/health.
+export async function canSignBackIn(): Promise<boolean> {
+  try {
+    await apiRequest('/v1/auth/me', { token: await sessionToken(), timeoutMs: 10_000 });
+    return true;
+  } catch (error) {
+    return error instanceof ApiError && error.status > 0 && error.status < 500;
+  }
+}
+
 // Déconnexion : envoi de ce qui reste, révocation de la session sur le serveur, jeton retiré de l'appareil.
 // Les appels réseau sont bornés : hors ligne, la session expirera côté serveur et le jeton est retiré de l'appareil.
 export async function logout(): Promise<void> {

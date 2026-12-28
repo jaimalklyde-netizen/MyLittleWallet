@@ -2,6 +2,8 @@
 
 - Un job a un identifiant fourni par le téléphone : le même reçu ou la même alerte n'est jamais créé deux fois.
 - Échec : trois nouvelles tentatives espacées (5 min, 15 min, 60 min), puis statut « failed », sans bloquer l'application.
+- Quota Brevo épuisé ou réseau coupé : ensuite une tentative toutes les 6 heures pendant 3 jours (le quota repart chaque jour).
+- Réponse perdue (l'email est peut-être parti) : une seule nouvelle tentative, pour ne pas envoyer le même email plusieurs fois.
 - Email non configuré : statut « disabled », aucune tentative.
 """
 
@@ -19,6 +21,9 @@ from .mail import EmailError, send_brevo
 
 RETRY_DELAYS: tuple[timedelta, ...] = (timedelta(minutes=5), timedelta(minutes=15), timedelta(minutes=60))
 MAX_ATTEMPTS = 1 + len(RETRY_DELAYS)
+TEMPORARY_ERRORS = frozenset({"quota", "http_402", "http_429", "reseau"})
+SLOW_RETRY_DELAY = timedelta(hours=6)
+MAX_SLOW_ATTEMPTS = 12
 BATCH_SIZE = 50
 
 
@@ -80,6 +85,17 @@ def release_held(session: Session, user_id: str, now: datetime) -> int:
     return len(jobs)
 
 
+def _next_delay(code: str, attempts: int) -> timedelta | None:
+    """Attente avant la tentative suivante, ou None si l'email est abandonné."""
+    if code == "reponse_perdue" and attempts >= 2:
+        return None
+    if attempts < MAX_ATTEMPTS:
+        return RETRY_DELAYS[attempts - 1]
+    if code in TEMPORARY_ERRORS and attempts < MAX_ATTEMPTS + MAX_SLOW_ATTEMPTS:
+        return SLOW_RETRY_DELAY
+    return None
+
+
 async def attempt_job(session: Session, client: httpx.AsyncClient, settings: Settings, job: EmailJob, now: datetime) -> None:
     if not settings.email_enabled:
         job.status = "disabled"
@@ -98,11 +114,10 @@ async def attempt_job(session: Session, client: httpx.AsyncClient, settings: Set
     except EmailError as exc:
         job.attempts += 1
         job.last_error = exc.code[:64]
-        if job.attempts >= MAX_ATTEMPTS:
+        delay = _next_delay(exc.code, job.attempts)
+        if delay is None:
             job.status = "failed"
-            job.next_attempt_at = None
-        else:
-            job.next_attempt_at = now + RETRY_DELAYS[job.attempts - 1]
+        job.next_attempt_at = None if delay is None else now + delay
         return
     job.status = "sent"
     job.attempts += 1

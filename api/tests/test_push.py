@@ -19,7 +19,7 @@ def pushed() -> Any:
     h = build(make_settings(**VAPID))
     token = new_token()
     with h.client:
-        assert h.client.post("/v1/device/register", headers=h.auth(token)).status_code == 200
+        h.register(token)
         yield h, token
 
 

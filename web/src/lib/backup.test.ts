@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '../db';
+import { seedDefaults } from '../seed';
 import { tx } from '../test/fixtures';
 import { createBackup, parseBackup, restoreBackup } from './backup';
 
@@ -27,6 +28,32 @@ describe('sauvegarde', () => {
     await db.transactions.delete('a');
     expect(await restoreBackup(backup)).toBe(1);
     expect((await db.transactions.get('a'))?.amount).toBe(1000);
+  }, 30_000);
+
+  it('garde les réglages, les opérations récurrentes, les catégories renommées et les photos, jamais la session', async () => {
+    const recurring = { id: 'r1', motif: 'loyer', amount: 500000 };
+    await seedDefaults();
+    await db.categories.update('cat-loyer', { name: 'Maison' });
+    await db.profile.put({ id: 'me', sessionToken: 'secret', alertPercent: 80, paymentModes: ['Carte'], typicalAmounts: {}, finance: { recurring: [recurring] } } as never);
+    await db.receipts.put({ id: 'a', createdAt: '2026-12-01T00:00:00Z', blob: new Blob([new Uint8Array([1, 2, 250])], { type: 'image/jpeg' }) });
+    const text = JSON.stringify(await createBackup());
+    expect(text).not.toContain('secret');
+
+    // Nouveau téléphone : catégories de départ, une opération récurrente et un seuil déjà choisis.
+    await Promise.all(db.tables.map((table) => table.clear()));
+    await seedDefaults();
+    await db.profile.put({ id: 'me', alertPercent: 50, paymentModes: ['Espèces'], typicalAmounts: {}, finance: { recurring: [{ ...recurring, id: 'r2' }] } } as never);
+    await restoreBackup(parseBackup(text));
+
+    const profile = await db.profile.get('me');
+    expect(profile?.finance?.recurring?.map((r) => r.id)).toEqual(['r2', 'r1']);
+    expect(profile?.alertPercent).toBe(50);
+    expect(profile?.paymentModes).toEqual(['Espèces', 'Carte']);
+    expect((await db.categories.get('cat-loyer'))?.name).toBe('Maison');
+    const photo = (await db.receipts.get('a'))!.blob;
+    expect(photo.type).toBe('image/jpeg');
+    expect([...new Uint8Array(await photo.arrayBuffer())]).toEqual([1, 2, 250]);
+    expect(await restoreBackup(parseBackup(text))).toBe(0);
   }, 30_000);
 
   it('refuse un fichier étranger', () => {
